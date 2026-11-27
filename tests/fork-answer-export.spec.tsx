@@ -104,6 +104,18 @@ describe('answer export', () => {
     expect(html).toContain('connect-src &#39;none&#39;')
   })
 
+  it('keeps same-origin images available after interactive blocks remount offline', async () => {
+    const src = new URL('/export-image.png', document.baseURI).href
+    const spec = repairGenuiSpec({ items: [{ type: 'image', src }, { type: 'image', src }] })!
+    registerExportableBlock(artifactEl, () => createGenuiArtifact(spec))
+    const request = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } }))
+    vi.stubGlobal('fetch', request)
+    const html = await buildAnswerHtml(anchor, { title: 'Offline' })
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    expect(JSON.parse(doc.getElementById('genui-media')!.textContent!)).toEqual({ [src]: 'data:image/png;base64,AQID' })
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === src)).toHaveLength(1)
+  })
+
   it('refuses an empty answer', async () => {
     const lone = el('div', { 'data-chat-flow-kind': 'turn-tail' }, el('span'))
     document.body.append(lone)

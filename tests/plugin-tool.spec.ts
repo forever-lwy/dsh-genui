@@ -10,7 +10,39 @@ const tool = createRenderUiTool()
 
 const text = (content: string) => ({ type: 'text', content })
 
+describe('validated fence delivery', () => {
+  it('returns an exact validated JSON body when native projection is unavailable', async () => {
+    const spec = { computed: [{ id: 'total', expr: 'people*30+60' }], items: [
+      { type: 'input', id: 'people', inputType: 'number', value: '8' },
+      { type: 'stat', label: '合计', value: '{{total}}' },
+    ] }
+    const value = String(await createValidateDshUiTool().execute({ spec }))
+    expect(value).toContain('next=emit_fence')
+    expect(value).not.toContain('native_fence_json:')
+    const body = value.split('validated_json:\n```\n')[1]?.split('\n```')[0]
+    expect(body).toBeDefined()
+    expect(JSON.parse(body!)).toEqual(processGenuiSpec(spec).spec)
+  })
+
+  it('blocks the table placeholder from the real-model failure before delivery', async () => {
+    const value = String(await createValidateDshUiTool().execute({ spec: {
+      items: [{ type: 'input', id: 'people', value: '8' }, { type: 'table', columns: ['人数'], rows: [['{{people}} 人']] }],
+    } }))
+    expect(value).toContain("references unknown computed field 'people'")
+    expect(value).toContain('next=fix_and_revalidate')
+    expect(value).not.toContain('validated_json:')
+  })
+})
+
 describe('render_ui tool definition', () => {
+  it('keeps channel selection independent of usage frequency and state persistence', () => {
+    const description = JSON.stringify({ description: tool.description, parameters: tool.parameters })
+    expect(description).toContain('current usage preference')
+    expect(description).toContain('Both channels preserve interaction state')
+    expect(description).not.toContain('USE THIS whenever')
+    expect(description).not.toContain('≥3 parallel points')
+  })
+
   it('registers under the render_ui name with an open spec argument', () => {
     expect(tool.name).toBe('render_ui')
     expect(typeof tool.description).toBe('string')
@@ -378,6 +410,8 @@ describe('validate_dsh_ui tool', () => {
     [{ type: 'callout', text: 'hello' }, { type: 'callout', content: 'hello' }],
     [{ type: 'callout', body: 'hello' }, { type: 'callout', content: 'hello' }],
     [{ type: 'code', content: 'x = 1' }, { type: 'code', code: 'x = 1' }],
+    [{ type: 'mermaid', content: 'flowchart TD\n A-->B' }, { type: 'mermaid', code: 'flowchart TD\n A-->B' }],
+    [{ type: 'svg', text: '<svg/>' }, { type: 'svg', code: '<svg/>' }],
     [{ type: 'copy', content: 'x = 1' }, { type: 'copy', text: 'x = 1' }],
     [{ type: 'image', url: 'https://example.com/a.png' }, { type: 'image', src: 'https://example.com/a.png' }],
   ])('adopts the model field name for %j instead of dropping the node', async (node, canonical) => {
@@ -624,6 +658,16 @@ describe('validate_dsh_ui tool', () => {
     expect(repaired).not.toMatch(/,\]/)
   })
 
+  it('returns repaired JSON with a literal Windows path (issue #467)', async () => {
+    const raw = String.raw`{"title":"stm32 资料\参考手册\ 现在的内容","items":[{"type":"list","items":["a"]}]}`
+    const value = String(await vtool.execute({ spec: raw }))
+    expect(value).toContain('repair=applied')
+    expect(value).toContain('next=emit_repaired_fence')
+    const match = /```\n([\s\S]*?)\n```/.exec(value)
+    expect(match).not.toBeNull()
+    expect(JSON.parse(match![1]!).title).toBe(String.raw`stm32 资料\参考手册\ 现在的内容`)
+  })
+
   it('keeps process warnings when repaired JSON becomes valid', async () => {
     const value = String(await vtool.execute({
       spec: '{"items":[{"type":"text","text":"legacy","content":"canonical","extension":true},],}',
@@ -641,5 +685,6 @@ describe('validate_dsh_ui tool', () => {
     const bad = '{"title": "x", garbage'
     const v2 = String(await vtool.execute({ spec: bad }))
     expect(v2).toContain('repair=failed')
+    expect(v2).toMatch(/likely_causes=.*unescaped_backslash/)
   })
 })

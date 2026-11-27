@@ -1,6 +1,6 @@
 > **Fork note (forever-lwy)**: a personal fork of [omdsh-dev/dsh-genui](https://github.com/omdsh-dev/dsh-genui), package `@forever-lwy/dsh-genui`, installed from `github:forever-lwy/dsh-genui` (the default branch `release` carries prebuilt versions). Against upstream: Markdown-first prompting (prose answers stay Markdown however long); pre-render validation selectable as always / uncertain / skip on the plugin's settings page, `render_ui` off by default; a root `theme` and per-node `style`; sandboxed inline ```` ```dsh-html ```` drawings; on-demand component reference through `genui_docs` (the skill body is a ~9K core); and an "Export answer" action that saves a reply as a single HTML file with its rendering.
 
-Version 0.16.4 targets DSH `0.2.2-rc.3`. Its `dsh-ui`, `dsh-html` and `svg` fences use the official `conversation.chat.markdown.fence` layers. The global DOM observer, language recovery and detached React-root maintenance have been removed. Ordinary JSON and unlabelled fences keep the host's code view. Session actions, saved form state and settled panel publication retain their existing identities; explicit sidechat providers keep their scoped adapter.
+Version 0.17.1 targets DSH `0.2.2-rc.5`. Its `dsh-ui`, `dsh-html` and `svg` fences use the official `conversation.chat.markdown.fence` layers. The global DOM observer, language recovery and detached React-root maintenance have been removed. Ordinary JSON and unlabelled fences keep the host's code view. Session actions, saved form state and settled panel publication retain their existing identities; explicit sidechat providers keep their scoped adapter.
 
 The native boundary is covered by `tests/native-fence.spec.tsx` and a real Chromium check using the published rc.3 slot renderer: `PLAYWRIGHT_BROWSERS_PATH=.e2e-artifacts/.browsers node scripts/check-native-fence-browser.mjs`. Local browser tools live under `.e2e-artifacts/pw`; no running DSH or model credential is used.
 
@@ -35,7 +35,10 @@ The native boundary is covered by `tests/native-fence.spec.tsx` and a real Chrom
 
 ---
 
-`dsh-genui` turns DeepSeek Harness (DSH) assistant replies into **safe, fully interactive UI surfaces**.
+GenUI turns DeepSeek Harness (DSH) assistant replies into **safe, fully interactive UI surfaces**.
+
+> [!IMPORTANT]
+> Install this fork from **`github:forever-lwy/dsh-genui`**. See [Quick Start](#-quick-start) for setup.
 
 Ask “How are this month’s orders doing?”, and instead of plain text or raw code blocks, the response streams out an **interactive sortable data table**, **audio/video players**, **draggable function plots**, **self-grading quizzes**, or a **persistent workspace dock** — all embedded seamlessly within the conversation.
 
@@ -84,7 +87,7 @@ https://github.com/user-attachments/assets/f5db33ec-7471-4d4a-a85b-79c9962ab4ef
 ### 1. Prerequisites
 
 Ensure your environment meets the following requirements:
-- **DSH Version**: built and tested against `0.2.2-rc.3`, Node.js >=24.9.0. Native Markdown fence layers are required; `engines.dsh` remains `*` under this fork’s version policy.
+- **DSH Version**: built and tested against `0.2.2-rc.5`, Node.js >=24.9.0. Native Markdown fence layers are required; `engines.dsh` remains `*` under this fork’s version policy.
 - **pnpm on PATH**: The `dsh plugin` CLI requires pnpm. If missing: run `corepack enable` or `npm i -g pnpm`, then **open a new terminal** and confirm `pnpm -v` prints a version number.
 
 ### 2. Install & Activate
@@ -93,36 +96,34 @@ Run a single command in your terminal (all dependencies are fetched automaticall
 
 ```sh
 # Public npm package (works without an npm account)
-dsh plugin --profile web add @changfenhuang/dsh-genui
+dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 
 > [!TIP]
-> **Adding only as a Node package?** Run `npm install @changfenhuang/dsh-genui`. Note that `npm install` only adds the dependency and does not register the plugin with DSH; use the `dsh plugin add` command above for DSH integration.
+> **Adding only as a Node package?** Run `npm install github:forever-lwy/dsh-genui`. Note that `npm install` only adds the dependency and does not register the plugin with DSH; use the `dsh plugin add` command above for DSH integration.
 
 ### 3. Verify in 60 Seconds
 
-1. Restart the DSH web service and **hard refresh** your browser (`Cmd + Shift + R` or `Ctrl + F5`).
+1. Refresh the browser after installation. Restart DSH if the host reports `restart-required`.
 2. In a **new conversation session**, send:
    ```text
    Use dsh-ui to draw a stats dashboard with a sortable service table.
    ```
 3. **Expected result**: The reply renders an in-place interactive dashboard rather than a plain code block.
-4. **Console activation check**: Open your browser Developer Tools Console and look for `[genui] client active; fence-channel=dom`.
+4. **Console activation check**: Open your browser Developer Tools Console and look for `[genui] client active; fence-channel=native`.
 
 ---
 
 > [!WARNING]
 > ### ⚠️ Installation Pitfalls to Avoid
-> 
-> 1. **Watch the Package Scope (Crucial)**:
->    The package must be **`@changfenhuang/dsh-genui`**. npm hosts an unrelated, unscoped package named `dsh-genui` (a Vue/OpenTiny implementation by another maintainer); installing it will fail due to incompatible host peer dependencies.
-> 2. **Do Not Use `link:` on a Freshly Cloned Directory**:
->    `link:` alone does not bundle or resolve peer assets (mermaid, three.js, React). Use npm for standard usage; reserve `link:` strictly for local development (see [Developer Guide](#-developer-guide)).
-> 3. **Migrating from Legacy `@omdsh-dev`**:
+>
+> 1. **Do Not Use `link:` on a Freshly Cloned Directory**:
+>    Build and test in the source checkout. Install the prebuilt fork in the daily profile through dshmarket.
+> 2. **Migrating from Legacy `@omdsh-dev`**:
 >    If you installed from GitHub or the old org name before v0.9.2, clean up the stale key:
 >    ```sh
 >    dsh plugin --profile web remove @omdsh-dev/dsh-genui
->    dsh plugin --profile web add @changfenhuang/dsh-genui
+>    dsh plugin --profile web add github:forever-lwy/dsh-genui
 >    ```
 
 ---
@@ -159,7 +160,7 @@ dsh-genui Capabilities
 - **Mathematical Function Plots (`plot`)**:
   - Multi-series plotting with expressions (trig, log, exp, power);
   - **Live Parameter Sliders**: Drag sliders to redraw curves instantly at 60 FPS; supports auto-animation loops.
-- **Mermaid & 3D Visuals**: Flowcharts, sequence diagrams, and lightweight 3D models with on-demand asset loading.
+- **Mermaid & 3D Visuals**: Flowcharts, sequence diagrams, and lightweight 3D models with on-demand asset loading. A rendered Mermaid diagram opens a zoomable SVG dialog on click: wheel zoom, drag pan, zoom/reset controls, Esc, Close or backdrop to close with focus restored.
 - **Native Galleries**: `carousel` composes existing cards and forms in a responsive, keyboard-navigable horizontal track; `image-group` opens images in a local lightbox with focus restoration. Navigation does not invoke model actions. [Examples and verification](docs/gallery.md).
 - **Native Media**: Inline playback for accessible audio and video URLs, with poster images, aspect ratios, and controls; a single `image` opens a zoom dialog on click and returns focus to the picture when it closes.
 - **KaTeX Math Rendering**: Inline math (`$...$`) and display blocks (`$$...$$`), supporting matrices and multi-line equations.
@@ -269,22 +270,20 @@ sequenceDiagram
 
 ### Artifact Exporting
 Completed GenUI blocks can be exported on demand:
-- **Standalone `.html`**: Inlines the lightweight renderer, CSS styles, KaTeX fonts, and required chart engines so the interactive UI can be viewed and tested offline in any browser.
+- **Standalone `.html`**: Inlines the lightweight renderer, CSS styles, KaTeX fonts, required chart engines, and the same-origin images it can read so the interactive UI can be viewed and tested offline in any browser.
 - **`.genui.json`**: Retains the normalized specification and durable interaction states for storage and portability.
 
 ---
 
 ## 🧑‍💻 Developer Guide
 
-### Local Development (Link Mode)
+### Local build and checks
 
 ```sh
-git clone https://github.com/omdsh-dev/dsh-genui.git
+git clone --branch master https://github.com/forever-lwy/dsh-genui.git
 cd dsh-genui
-pnpm install
-
-# Build and link into your DSH web profile
-dsh plugin --profile web add link:$PWD
+pnpm install --frozen-lockfile
+pnpm run check
 ```
 
 ### Useful Commands
@@ -292,13 +291,13 @@ dsh plugin --profile web add link:$PWD
 ```sh
 pnpm run check           # Type checks + full unit test suite + build
 pnpm run test            # Run Vitest unit tests
-pnpm run check:host-api dsh-v0.2.2-rc.3  # Current host API, full suite and build
+pnpm run check:host-api dsh-v0.2.2-rc.5  # Current host API, full suite and build
 node scripts/verify-pack.mjs --keep  # Verify and inspect npm tarball
 ```
 
 ### End-to-End (E2E) Testing
 
-CI checks the exact `0.2.2-rc.3` public API, native-fence browser rendering and packed Gallery/Map flows. The tag-triggered release workflow builds and tests the source, then publishes the prebuilt `release` branch. Model actions in browser acceptance use official local replay.
+CI checks the exact `0.2.2-rc.5` public API, native-fence browser rendering and packed Gallery/Map flows. The tag-triggered release workflow builds and tests the source, then publishes the prebuilt `release` branch. Model actions in browser acceptance use official local replay.
 
 - **Visual E2E Smoke (No Model API Key Required)**:
   ```sh
@@ -317,11 +316,16 @@ To customize plugin behaviors, add configurations under `cordis.patch.yml` in yo
 
 ```yaml
 - id: genui
-  name: '@changfenhuang/dsh-genui'
+  name: '@forever-lwy/dsh-genui'
   config:
     renderUiTool: false   # Disable registering the render_ui tool card (fences and panel remain active)
     fenceFeedback: false  # Disable automatic same-turn steer correction on malformed fences
+    fenceSection: full    # full (default), minimal, or false
 ```
+
+The fence guidance setting accepts `full`, `minimal`, or `false`. Full guidance defaults to Markdown and uses components for interaction, trends, structure, visual comparisons, or explicit requests. Minimal guidance supplies the syntax and reference entry point. Setting it to false disables fence guidance. Existing fences and panels can still render.
+
+The model can read current component fields on demand with `genui_docs` and load layout guidance with the session’s compatible `skill` tool. When the agent cannot call `genui_docs`, active fence guidance or a visible render tool receives a compact reference.
 
 ### Embedding into Other Applications
 
@@ -366,7 +370,7 @@ See [the sidechat surface adapter contract](docs/sidechat-surfaces.md). BetterSi
 <summary><strong>Q: Why are dsh-ui fences still showing up as raw code blocks?</strong></summary>
 
 1. Open your browser Developer Tools (F12) and inspect the Console.
-2. Search for the log `[genui] client active; fence-channel=dom`:
+2. Search for the log `[genui] client active; fence-channel=native`:
    - **If missing**: The client bundle was not activated by the host. Verify that `dsh plugin list` shows the plugin as active, restart DSH web, and hard refresh your browser;
    - **If present**: Check whether the code block language identifier is strictly `dsh-ui` and that its body contains valid JSON.
 </details>
@@ -380,7 +384,7 @@ DSH plugin management calls `pnpm` under the hood. Run `corepack enable` or `npm
 <details>
 <summary><strong>Q: npm install returns 404?</strong></summary>
 
-The package is public and requires no login. Verify the package name via `npm view @changfenhuang/dsh-genui version`. If a version was published very recently, allow a few moments for registry mirrors to synchronize.
+Refresh dshmarket to check the published version of this fork.
 </details>
 
 <details>
@@ -388,15 +392,15 @@ The package is public and requires no login. Verify the package name via `npm vi
 
 Heavier engines are lazy-loaded through plugin-provided static routes upon their first appearance. Hard refresh your browser (`Cmd + Shift + R`). If the issue persists, reinstall the package:
 ```sh
-dsh plugin --profile web remove @changfenhuang/dsh-genui
-dsh plugin --profile web add @changfenhuang/dsh-genui
+dsh plugin --profile web remove @forever-lwy/dsh-genui
+dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 </details>
 
 <details>
 <summary><strong>Q: The chat screen goes blank when rendering a fence?</strong></summary>
 
-This version uses the native Markdown fence layers in DSH `0.2.2-rc.3`. Upgrade the host before updating this plugin.
+This version uses the native Markdown fence layers in DSH `0.2.2-rc.5`. Upgrade the host before updating this plugin.
 </details>
 
 ---

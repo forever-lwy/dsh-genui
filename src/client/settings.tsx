@@ -21,7 +21,7 @@ export interface GenuiConfigForm {
 
 export type PathOp = { op: 'set'; path: string[]; value: unknown } | { op: 'unset'; path: string[] }
 
-const SECTIONS = ['validation', 'fenceFeedback', 'renderUiTool', 'html', 'exportAnswer'] as const
+const SECTIONS = ['fenceSection', 'validation', 'fenceFeedback', 'renderUiTool', 'html', 'exportAnswer'] as const
 
 /** Section writes turning `current` into `next` (whole sections; `html` is one volatile object). */
 export function settingsDiff(current: GenuiConfig, next: GenuiConfig): PathOp[] {
@@ -126,6 +126,16 @@ export function GenuiSettings(props: { form: GenuiConfigForm; view?: 'summary' |
     <div className="dgu-settings">
       <p>{t('settings.intro')}</p>
       {!snapshot.writable && <p className="dgu-hint">{t('settings.readOnly')}</p>}
+      <fieldset>
+        <legend>{t('settings.fenceSection')}</legend>
+        {(['full', 'minimal', false] as const).map(mode => (
+          <label key={String(mode)} className="dgu-row">
+            <input type="radio" name={`${id}-fence-section`} checked={draft.fenceSection === mode} disabled={disabled}
+              onChange={() => { edit({ ...draft, fenceSection: mode }) }} />
+            <span>{t(mode === false ? 'settings.fenceSection.off' : mode === 'minimal' ? 'settings.fenceSection.minimal' : 'settings.fenceSection.full')}</span>
+          </label>
+        ))}
+      </fieldset>
       <fieldset>
         <legend>{t('settings.validation')}</legend>
         {modes.map(mode => (

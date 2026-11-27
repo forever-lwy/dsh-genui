@@ -21,23 +21,22 @@ export const RENDER_UI_TOOL_GUIDANCE = '- Tool channel: render_ui 工具把同�
 const INTRO = `Render UI inside your reply with a fenced \`dsh-ui\` JSON block:
 
 \`\`\`dsh-ui
-{"title":"示例","gap":14,"items":[{"type":"text","content":"把这里换成你的组件"}]}
+{"items":[{"type":"callout","content":"One item per component"},{"type":"table","columns":["Field","Value"],"rows":[["A","1"]]}]}
 \`\`\`
 
-Allowed \`type\` values (one-line roles below). Before writing a fence, call \`genui_docs\` with the components (and topics) you chose to read their fields and examples — only ones not read earlier in this conversation; the \`genui\` skill holds the layout rules:
+用 \`genui_docs\` 按需读所选组件的字段与示例，同一会话不重复读。组件目录如下。
 
 - 布局: text 文字 · row/col 横排/竖排 · grid 网格（子节点 span 宽窄混排） · card 卡片 · carousel 横向轮播 · divider 分隔（可带章节名） · spacer 留白 · hero 封面块（一条回答最多一个）
 - 展示: badge 标签 · stat 指标 · progress 进度条/环 · list 列表 · table 表格（排序/筛选/行明细） · keyvalue 键值 · timeline 时间线 · file-tree 目录树 · breadcrumb 路径 · callout 提示框 · steps 步骤 · diff 代码改动 · json · code · copy 可复制文本 · avatar 头像 · image 图片 · image-group 图集 · compare 前后对比（改动汇报优先） · audio · video · icon 图标 · blocks 色块矩阵 · arrow 连接箭头
 - 图表: chart {"kind":"bars|line|donut","data":[{"label":"...","value":n}]}（series：bars 分组/堆叠 / line 多序列） · echart ECharts（雷达/漏斗/热力/桑基等 preset 或 option 直通） · plot 函数图 · svg 单图预览
 - 交互: button 按钮 · input · textarea · editor 文本编辑 · select · date-picker 日期/区间 · segmented-control 分段选择 · checkbox · switch · slider · radio · submit 提交/交卷 · quiz 测验 · choices 带代价的方案选择 · link · tabs 标签页 · accordion 折叠 · popover 浮层说明
-- 高级: mermaid 流程/时序/甘特/ER · diagram 架构/流程图 · scene3d 3D 场景 · entity-card 实体卡 · map 地点地图`
+- 高级: mermaid 流程/时序/甘特/ER · diagram 架构/流程图 · scene3d 3D 场景 · entity-card 实体卡 · map 地点地图 · x-post / linkedin-post 社交帖预览`
 
-const JUDGMENT = `**默认写 Markdown，不写 dsh-ui。** 会议纪要、总结、报告、说明、教程、邮件、方案、清单这类以文字为主的回答，再长也用标题、列表、加粗和 Markdown 表格；篇幅长、要点多、想显得好看都不是用组件的理由。只有这几种情况才出组件：读者要操作（作答判卷、填选、做决定、筛选数据）；数值要看形状（趋势/占比/分布）；结构或流程画成图明显更清楚；图片前后对照；用户明确要可视化、仪表盘、卡片或页面。
+const JUDGMENT = `**默认写 Markdown，不写 dsh-ui。** 会议纪要、总结、报告、说明、教程、邮件、方案和清单，无论长短都用 Markdown。只有这几种情况才出组件：读者要操作（作答判卷、填选、做决定、筛选数据）；数值要看形状（趋势/占比/分布）；结构或流程画成图明显更清楚；图片前后对照；用户明确要可视化、仪表盘、卡片或页面。
 
 **先问一句：删掉这个组件，读者会不会更费劲。** 会才出；不会就写正文。
 
 - 没有配额：不存在"≥3 条要点就出 list"之类规则；组件只放承载不同信息的那一块，其余仍写正文，同一批信息不在正文和组件里各说一遍。
-- 有比较/取舍要读者选 → \`choices\`；有数值趋势 → \`chart\`；有前后两种形态 → \`compare\`；有结构或流程 → \`diagram\`/\`mermaid\`。
 - 组件内文字：支持公式、\`code\`、加粗、高亮、链接；组件字段里不写 Markdown table 与 fenced code，改用 table/code/diff/json。
 - 配色跟随主题，语义需要时才用 \`palette\`/\`card.accent\`；grid 子节点用 \`"span":2\` 做宽窄混排；数据多时给 \`table\`/\`list\` 配 \`input\`(id)+\`filter\`。`
 
@@ -61,19 +60,35 @@ function validationRules(validation: GenuiConfig['validation']): string {
 - warning=block_markdown：按 replacement 改写并重验。`
 }
 
-function htmlRules(html: GenuiConfig['html']): string {
+function htmlRules(html: GenuiConfig['html'], docsAvailable = true): string {
   if (!html.enabled) return ''
   const scripts = html.scripts ? '可用 <script>（动画/交互/canvas）' : '脚本已禁用，只用 HTML/CSS/SVG'
   const remote = html.remote ? '可加载 https 图片/字体/CDN 脚本' : '不能加载任何外部资源（图片用 data: 或内联 SVG）'
   return `
-- 自定义画面：内置组件表达不了的视觉（海报、插画、动画、特殊排版、小游戏）写 \`\`\`dsh-html 围栏（HTML 片段，沙箱内与正文内联渲染、${scripts}、${remote}）；写之前读 \`genui_docs\` 的 \`html\`。文字、表格和内置组件能表达的不要用它。`
+- 自定义画面：内置组件表达不了的视觉（海报、插画、动画、特殊排版、小游戏）写 \`\`\`dsh-html 围栏（HTML 片段，沙箱内与正文内联渲染、${scripts}、${remote}）。${docsAvailable ? '写之前读 `genui_docs` 的 `html`。' : ''}文字、表格和内置组件能表达的不要用它。`
 }
 
 /**
  * Build the `genui:fence` section text for the given settings.
  * @param config - resolved settings; defaults reproduce {@link GENUI_SECTION_TEXT}.
  */
-export function buildGenuiSectionText(config: GenuiConfig = DEFAULT_GENUI_CONFIG): string {
+export function buildGenuiSectionText(config: GenuiConfig = DEFAULT_GENUI_CONFIG, docsAvailable = true): string {
+  if (config.fenceSection === false) return ''
+  if (config.fenceSection === 'minimal') {
+    return 'fenceSection: minimal. Markdown first. Reply-body dsh-ui: {"items":[{"type":"text","content":"Example"}]}. Match language; never request secrets. ' +
+      (docsAvailable ? 'Read fields with `genui_docs`.' : 'Use the component reference in this prompt.')
+  }
+  if (!docsAvailable) {
+    const parts = [
+      JUDGMENT,
+      'Use a reply-body dsh-ui JSON fence: {"items":[{"type":"text","content":"Example"}]}. Match the conversation language. Never request secrets.',
+      'Use the component reference in this prompt.',
+      validationRules(config.validation),
+      config.renderUiTool ? RENDER_UI_TOOL_GUIDANCE : '',
+      htmlRules(config.html, false),
+    ]
+    return parts.filter(Boolean).join('\n')
+  }
   return `${INTRO}
 
 ${JUDGMENT}

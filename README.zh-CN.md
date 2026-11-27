@@ -6,7 +6,7 @@
 > - 技能按需加载：常驻提示只有组件目录，模型用 `genui_docs` 读取选中组件的细节；
 > - 回答操作栏“导出回答”：导出保留渲染效果的单文件 HTML（GenUI 块离线仍可交互）。
 
-0.16.4 沿用官方 `conversation.chat.markdown.fence` 槽位，渲染 `dsh-ui`、`dsh-html` 和 `svg`。主聊天的全局 DOM 观察器、语言猜测和独立 React 根维护已删除；普通 JSON 与无语言围栏保留为代码。表单持久状态、会话动作、面板去重沿用原有身份，侧聊继续通过显式 adapter 接入。
+0.17.1 沿用官方 `conversation.chat.markdown.fence` 槽位，渲染 `dsh-ui`、`dsh-html` 和 `svg`。主聊天的全局 DOM 观察器、语言猜测和独立 React 根维护已删除；普通 JSON 与无语言围栏保留为代码。表单持久状态、会话动作、面板去重沿用原有身份，侧聊继续通过显式 adapter 接入。
 
 <div align="center">
 
@@ -39,7 +39,10 @@
 
 ---
 
-`dsh-genui` 将大模型的文本回答无缝升级为**安全、可交互的原生 DSH 界面**。
+GenUI 将大模型的文本回答无缝升级为**安全、可交互的原生 DSH 界面**。
+
+> [!IMPORTANT]
+> 在插件页添加 **`github:forever-lwy/dsh-genui`** 即可安装预构建的 fork。安装步骤见[快速开始](#-快速开始)。
 
 例如当你询问「这个月订单表现如何？」，模型给出的回答不再只是一串文字，而是边打字边在正文中展开一张**可排序的数据面板**、一段**内嵌音视频**、一个**可拖拽调参的函数图像**、一组**即时判卷的测验**，或是一个**常驻的会话工作区**——文本与 UI 和谐共存，浑然一体。
 
@@ -88,7 +91,7 @@ https://github.com/user-attachments/assets/f5db33ec-7471-4d4a-a85b-79c9962ab4ef
 ### 1. 环境准备
 
 安装前请确认满足以下条件：
-- **DSH 版本**：当前针对 `0.2.2-rc.3` 构建与测试，宿主要求 Node.js >=24.9.0。渲染依赖新版 Markdown 围栏槽位；按本 fork 的约定，`engines.dsh` 仍固定为 `*`。
+- **DSH 版本**：当前针对 `0.2.2-rc.5` 构建与测试，宿主要求 Node.js >=24.9.0。渲染依赖新版 Markdown 围栏槽位；按本 fork 的约定，`engines.dsh` 仍固定为 `*`。
 - **pnpm 处于 PATH 中**：`dsh plugin` 底层依赖 pnpm。如尚未安装，请执行 `corepack enable` 或 `npm i -g pnpm`，之后**重新打开终端**，确认 `pnpm -v` 可正常输出。
 
 ### 2. 一键安装与激活
@@ -96,37 +99,35 @@ https://github.com/user-attachments/assets/f5db33ec-7471-4d4a-a85b-79c9962ab4ef
 在终端中执行以下命令（一键全自动拉取依赖）：
 
 ```sh
-# 安装并激活至 DSH web profile（公开包，无需登录 npm）
-dsh plugin --profile web add @changfenhuang/dsh-genui
+# 安装预构建的 fork 到 DSH web profile
+dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 
 > [!TIP]
-> **仅作为依赖引入？** 若仅作为 Node 项目依赖引入而不注入 DSH 宿主，执行 `npm install @changfenhuang/dsh-genui` 即可。
+> **仅作为依赖引入？** 若仅作为 Node 项目依赖引入而不注入 DSH 宿主，执行 `npm install github:forever-lwy/dsh-genui` 即可。
 
 ### 3. 60 秒验证
 
-1. 重启 DSH web 服务，并在浏览器中执行**硬刷新**（`Cmd + Shift + R` 或 `Ctrl + F5`）。
+1. 安装完成后刷新浏览器。宿主提示 `restart-required` 时再重启 DSH。
 2. 在 DSH 中开启一个**新会话**，发送以下指令：
    ```text
    用 dsh-ui 画一个带可排序服务表的统计看板。
    ```
 3. **预期效果**：回答中的代码块将实时转变为精美的交互式仪表盘，而非原样文本。
-4. **控制台激活检测**：打开浏览器开发者工具 Console，若看到输出 `[genui] client active; fence-channel=dom`，说明客户端已成功激活。
+4. **控制台激活检测**：打开浏览器开发者工具 Console，若看到输出 `[genui] client active; fence-channel=native`，说明客户端已成功激活。
 
 ---
 
 > [!WARNING]
 > ### ⚠️ 安装避坑指南
-> 
-> 1. **认准包名 Scope（极为关键）**：
->    必须安装 **`@changfenhuang/dsh-genui`**。npm 上存在一个同名但无 Scope 的 `dsh-genui`（由其他维护者基于 Vue/OpenTiny 开发，与本插件完全不兼容），如不慎安装会被 DSH 宿主因 peer 依赖冲突拒绝。
-> 2. **切勿使用 `link:` 安装刚 git clone 的目录**：
->    纯 `link:` 不会自动安装 Mermaid、Three.js、React 等对等依赖，导致前端渲染报错。日常使用请走 npm 安装；仅本地源码开发时才使用 link（见[开发者指南](#-开发者指南)）。
-> 3. **从旧包名 `@omdsh-dev` 迁移**：
+>
+> 1. **切勿使用 `link:` 安装刚 git clone 的目录**：
+>    开发时在源码目录构建和测试，日常实例通过 dshmarket 安装本 fork 的预构建版本。
+> 2. **从旧包名 `@omdsh-dev` 迁移**：
 >    若在 v0.9.2 之前使用过 GitHub 源或旧组织名安装，请执行：
 >    ```sh
 >    dsh plugin --profile web remove @omdsh-dev/dsh-genui
->    dsh plugin --profile web add @changfenhuang/dsh-genui
+>    dsh plugin --profile web add github:forever-lwy/dsh-genui
 >    ```
 
 ---
@@ -163,7 +164,7 @@ dsh-genui 核心能力矩阵
 - **数学函数绘图 (`plot`)**：
   - 支持多曲线绘制（line / area / scatter），公式支持三角函数、对数、幂运算等；
   - **动态参数滑块**：拖动滑块前端毫秒级重绘，锁定 Y 轴，支持自动动画循环演示。
-- **Mermaid & 3D 场景**：支持流程图、序列图及轻量 3D 模型渲染，引擎按需异步加载。
+- **Mermaid & 3D 场景**：支持流程图、序列图及轻量 3D 模型渲染，引擎按需异步加载。渲染完成的 Mermaid 图可点击打开原生对话框查看大图：滚轮缩放、拖拽平移、工具栏放大/缩小/重置，Esc、关闭按钮或点遮罩退出并把焦点放回图表。
 - **原生多媒体**：支持浏览器可直达的音频（`audio`）与视频（`video`）嵌入播放，包含封面图、比例自适应及播放控制。
 - **数学公式集成**：基于 KaTeX，支持行内公式 `$...$`、块级公式 `$$...$$`，支持矩阵与多行推导。
 
@@ -272,22 +273,20 @@ sequenceDiagram
 
 ### 成果导出能力
 对渲染完成的 GenUI 内容，支持点击菜单导出为：
-- **独立 `.html`**：内嵌渲染核心、样式、KaTeX 字体及所用图表引擎，脱离 DSH 也能在任意浏览器中离线打开与交互。
+- **独立 `.html`**：内嵌渲染核心、样式、KaTeX 字体、所用图表引擎，以及导出时能读到的同源图片，脱离 DSH 也能在任意浏览器中离线打开与交互。
 - **`.genui.json`**：完整保存规范化后的 Spec 结构与持久化交互状态。
 
 ---
 
 ## 🧑‍💻 开发者指南
 
-### 本地开发联调（Link 模式）
+### 本地构建与检查
 
 ```sh
-git clone https://github.com/omdsh-dev/dsh-genui.git
+git clone --branch master https://github.com/forever-lwy/dsh-genui.git
 cd dsh-genui
-pnpm install
-
-# 本地联调构建并软链至 DSH
-dsh plugin --profile web add link:$PWD
+pnpm install --frozen-lockfile
+pnpm run check
 ```
 
 ### 常用命令
@@ -295,13 +294,15 @@ dsh plugin --profile web add link:$PWD
 ```sh
 pnpm run check           # 类型检查 + 单元测试 + 构建
 pnpm run test            # 运行 Vitest 测试套件
-pnpm run check:host-api dsh-v0.2.2-rc.3  # Current host API, full suite and build
+pnpm run check:host-api dsh-v0.2.2-rc.5  # Current host API, full suite and build
 node scripts/verify-pack.mjs --keep  # 生成并打包校验 tarball
 ```
 
+Windows CI 校验检出后的 `SKILL.md` 文档头和示例，并执行 `npm pack --json`。Linux CI 运行完整测试套件，包括 DOM 和 `install.sh` 测试。
+
 ### 端到端 E2E 验证
 
-CI 核对精确的 `0.2.2-rc.3` 公开接口、原生围栏浏览器渲染和安装包 Gallery／Map 链路。标签触发的发版流程构建、测试源码，再发布预构建 `release` 分支。浏览器中的模型动作使用官方本地回放。
+CI 核对精确的 `0.2.2-rc.5` 公开接口、原生围栏浏览器渲染和安装包 Gallery／Map 链路。标签触发的发版流程构建、测试源码，再发布预构建 `release` 分支。浏览器中的模型动作使用官方本地回放。
 
 - **视觉回归 E2E（无需模型 API Key）**：
   ```sh
@@ -320,11 +321,16 @@ CI 核对精确的 `0.2.2-rc.3` 公开接口、原生围栏浏览器渲染和安
 
 ```yaml
 - id: genui
-  name: '@changfenhuang/dsh-genui'
+  name: '@forever-lwy/dsh-genui'
   config:
     renderUiTool: false   # 关闭额外注入的 render_ui 工具调用，仅保留正文 dsh-ui 围栏与 panel
     fenceFeedback: false  # 关闭模型生成失败时的同回合自动 steer 纠错
+    fenceSection: full    # 可选 full（默认）、minimal 或 false
 ```
+
+围栏提示词可在插件设置页调整。默认的 `full` 优先使用 Markdown，仅在交互、数值趋势、结构关系、视觉比较或明确要求时使用组件。`minimal` 只给出围栏语法和参考入口。`false` 关闭围栏指导，已有围栏和 Panel 仍可渲染。
+
+模型通过 `genui_docs` 按需读取当前版本的组件字段，通过当前会话可用的 `skill` 加载布局指引。工具视图里缺少 `genui_docs` 时，启用的围栏或渲染工具会收到精简字段参考。
 
 ---
 
@@ -344,7 +350,7 @@ GenUI 可在 provider 明确提供的 sidechat surface 上渲染已结算的 `ds
 <summary><strong>Q: 为什么生成的 dsh-ui 仍然显示为普通代码块？</strong></summary>
 
 1. 打开浏览器开发者工具（F12），切换到 Console 面板；
-2. 检索是否有 `[genui] client active; fence-channel=dom` 日志：
+2. 检索是否有 `[genui] client active; fence-channel=native` 日志：
    - **若没有**：说明客户端 Bundle 尚未被 DSH 宿主激活。请检查 `dsh plugin list` 确认插件已正确安装，并尝试重启 DSH web 与硬刷新浏览器；
    - **若已有**：检查模型输出的代码块标签是否准确为 `dsh-ui`，且内容为合法的 JSON。
 </details>
@@ -358,7 +364,7 @@ DSH 的插件管理需要调用宿主系统的 `pnpm`。请在系统终端执行
 <details>
 <summary><strong>Q: npm install 返回 404？</strong></summary>
 
-本包是公开包（无需任何 npm 账号授权）。可先执行 `npm view @changfenhuang/dsh-genui version` 查看最新公开版本。若刚发布可能存在几分钟镜像同步延迟，请稍后重试。
+在 dshmarket 刷新后可查看本 fork 的发布版本。
 </details>
 
 <details>
@@ -366,15 +372,15 @@ DSH 的插件管理需要调用宿主系统的 `pnpm`。请在系统终端执行
 
 图形重型引擎采用按需加载机制（首次使用时通过插件内置的静态路由拉取）。请先硬刷新网页（`Cmd + Shift + R`）；如果仍失败，可尝试重新安装插件：
 ```sh
-dsh plugin --profile web remove @changfenhuang/dsh-genui
-dsh plugin --profile web add @changfenhuang/dsh-genui
+dsh plugin --profile web remove @forever-lwy/dsh-genui
+dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 </details>
 
 <details>
 <summary><strong>Q: 渲染 dsh-ui 时界面出现白屏？</strong></summary>
 
-当前版本使用 DSH `0.2.2-rc.3` 的原生 Markdown 围栏槽位，请先升级宿主，再更新本插件。
+当前版本使用 DSH `0.2.2-rc.5` 的原生 Markdown 围栏槽位，请先升级宿主，再更新本插件。
 </details>
 
 ---

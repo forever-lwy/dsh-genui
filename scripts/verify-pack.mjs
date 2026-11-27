@@ -64,13 +64,15 @@ const required = [
   // plugin_check 发布规范（issue #15）：tarball 必须携带可复现构建所需的
   // 源码入口与构建配置，prepack 已在打包前重建 lib。
   'src/index.ts', 'tsconfig.json', 'tsdown.config.ts',
+  'reference/components.md', 'reference/topics.md',
   ...exportTargets,
 ]
 
 const dir = mkdtempSync(join(tmpdir(), 'dsh-genui-pack-'))
 let keepTarball = false
 try {
-  const packArgs = ['pack', '--pack-destination', dir, '--json']
+  // npm pack defaults to foreground lifecycle scripts, whose stdout can corrupt --json.
+  const packArgs = ['pack', '--pack-destination', dir, '--json', '--foreground-scripts=false']
   if (options.prebuilt) packArgs.push('--ignore-scripts')
   const out = execFileSync('npm', packArgs, {
     encoding: 'utf8',
