@@ -92,6 +92,8 @@ export declare const ICON_TONES: readonly ["default", "muted", "info", "success"
 /** Hero cover tones. */
 export declare const HERO_TONES: readonly ["accent", "success", "warning", "danger"];
 /** Table cell renderers (`table.types`, one entry per column). */
+/** Feed layouts a LinkedIn preview can emulate. */
+export declare const LINKEDIN_DEVICES: readonly ["desktop", "mobile"];
 export declare const TABLE_CELL_TYPES: readonly ["text", "num", "delta", "bar", "badge", "spark", "ring", "index", "group"];
 /** Root GenUI specification metadata used by diagnostics. */
 export declare const GENUI_SPEC_SCHEMA: ComponentSchema;

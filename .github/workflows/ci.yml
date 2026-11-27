@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - node: 24
-            host-ref: "dsh-v0.2.2-rc.3"
+            host-ref: "dsh-v0.2.2-rc.5"
             role: current
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -245,6 +245,9 @@ jobs:
       - name: Build
         run: pnpm run build
 
+      - name: Check skill on the Windows checkout
+        run: pnpm run test tests/skill-md.spec.ts tests/genui-skill-examples.spec.ts
+
       - name: Pack
         run: npm pack --json
 
@@ -262,10 +265,10 @@ jobs:
       - name: Install plugin dependencies
         run: pnpm install --frozen-lockfile
       - name: Check published current API
-        run: pnpm run check:host-api dsh-v0.2.2-rc.3
+        run: pnpm run check:host-api dsh-v0.2.2-rc.5
       - name: Install exact published current host
         id: host
-        run: node scripts/prepare-published-host.mjs 0.2.2-rc.3
+        run: node scripts/prepare-published-host.mjs 0.2.2-rc.5
       - name: Verify and pack plugin tarball
         id: pack
         run: node scripts/verify-pack.mjs --keep
@@ -275,14 +278,14 @@ jobs:
           DSH_ROOT: ${{ steps.host.outputs.root }}
           DSH_BIN: ${{ steps.host.outputs.bin }}
           DSH_HOST_LAYOUT: registry
-          DSH_HOST_VERSION: 0.2.2-rc.3
+          DSH_HOST_VERSION: 0.2.2-rc.5
       - name: Current packed Map browser acceptance
         run: node scripts/e2e.mjs --smoke --map --install tarball --tarball "${{ steps.pack.outputs.tarball }}" --tarball-sha256 "${{ steps.pack.outputs.sha256 }}" --port 3190
         env:
           DSH_ROOT: ${{ steps.host.outputs.root }}
           DSH_BIN: ${{ steps.host.outputs.bin }}
           DSH_HOST_LAYOUT: registry
-          DSH_HOST_VERSION: 0.2.2-rc.3
+          DSH_HOST_VERSION: 0.2.2-rc.5
       - name: Archive current browser evidence
         if: always()
         uses: actions/upload-artifact@v4

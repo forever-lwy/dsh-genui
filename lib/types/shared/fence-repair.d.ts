@@ -7,8 +7,8 @@
  * Three repair layers behind two caller gates (streaming-safe vs settled-only):
  * - Tier-1 (`repairFenceJson`): heals the most common model JSON typos that
  *   do NOT change the body's structure — unescaped half-width quotes inside
- *   string values and trailing commas. Safe at any time (streaming included),
- *   adopted only when the WHOLE body parses afterwards.
+ *   string values, invalid escapes, and trailing commas. Safe at any time
+ *   (streaming included), adopted only when the WHOLE body parses afterwards.
  * - Tier-2 (`completeFenceJson`): heals structural incompleteness — missing
  *   closing quotes/brackets — by appending the missing terminators, and
  *   skips mismatched closers (a `]` mistyped as `}`, duplicated terminators).
@@ -46,6 +46,7 @@ export declare function describeJsonFailure(raw: string): string | null;
  * 2. Trailing commas before `}` / `]` or at end of input.
  * 3. Valueless object keys immediately before a complete key-and-colon pair.
  * 4. CJK commas/colons in structural positions, never inside string content.
+ * 5. Invalid escape sequences inside strings, preserving the literal backslash.
  *
  * A shared grammar-aware scan distinguishes object keys from values and
  * checks the continuation after a potential string terminator. Ambiguous

@@ -24,4 +24,4 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
  */
 export declare function createRenderUiTool(): ToolDefinition;
 /** Build the validate_dsh_ui tool definition (registered alongside render_ui). */
-export declare function createValidateDshUiTool(): ToolDefinition;
+export declare function createValidateDshUiTool(fenceEnabled?: boolean): ToolDefinition;

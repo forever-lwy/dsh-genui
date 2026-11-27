@@ -17,6 +17,8 @@ export type { GenuiConfig, GenuiHtmlConfig, GenuiValidationMode } from '../share
 const d = DEFAULT_GENUI_CONFIG
 
 export const Config: z<GenuiConfig> = z.object({
+  fenceSection: z.union([z.const('full'), z.const('minimal'), z.const(false)]).default(d.fenceSection).volatile()
+    .description('围栏提示档位：完整（Markdown 优先）、精简或关闭'),
   validation: z.union(['always', 'uncertain', 'skip'] as const).default(d.validation).volatile()
     .description('生成 UI 前的校验：always 复杂围栏先调 validate_dsh_ui / uncertain 只在拿不准时校验 / skip 跳过校验并不注册校验工具'),
   fenceFeedback: z.boolean().default(d.fenceFeedback).volatile()

@@ -1,4 +1,4 @@
-/** Real rc.3 Slot renderer and primitives; synthetic messages, no model calls. */
+/** Real rc.5 Slot renderer and primitives; synthetic messages, no model calls. */
 import * as React from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
 import * as ReactDOM from 'react-dom'
@@ -7,6 +7,7 @@ import * as cordis from '@deepseek-ai/cordis'
 import * as slotsCore from '@deepseek-ai/dsh-client-ui-slots'
 import { FenceCodeBlock } from '@deepseek-ai/dsh-client-ui-primitives'
 import { installNativeFenceRenderer } from '../../src/client/native-fence.tsx'
+import { GenuiSettings, type PathOp } from '../../src/client/settings.tsx'
 import { getPanelSpec } from '../../src/client/panel-store.ts'
 import { STANDALONE_THEME_CSS } from '../../src/client/artifact/standalone-theme.ts'
 import { codeBlockLabels } from '../../src/client/primitive-labels.ts'
@@ -37,7 +38,7 @@ ctx.slots.installScope('session', { current: binding, bindingSource: () => bindi
   renderArea: (_value, { children }) => <>{children}</> })
 ctx.slots.provideRoot({ hooks: {} })
 const state = atom({ lang: 'dsh-ui', code: JSON.stringify({ title: 'Native fence', items: [
-  { type: 'text', content: 'DSH rc.3 native Markdown extension' },
+  { type: 'text', content: 'DSH rc.5 native Markdown extension' },
   { type: 'input', id: 'choice', label: 'Choice' }, { type: 'submit', label: 'Send', action: 'continue' },
 ] }), streaming: true })
 function Shell({ renderSlot }) {
@@ -51,5 +52,16 @@ ctx.slots.register({ name: 'root', children: { 'conversation.chat.markdown.fence
 const actions: unknown[] = []
 const dispose = installNativeFenceRenderer(ctx, (...args) => actions.push(args), { subscribe: () => () => {}, getSnapshot: () => false })
 ctx.uiRenderer.mount(document.getElementById('app'))
-window.fixture = { actions, set: patch => state.set({ ...state.getSnapshot(), ...patch }),
+const settingsWrites: PathOp[] = []
+function showSettings() {
+  const element = document.createElement('div')
+  document.body.appendChild(element)
+  const snapshot = { status: 'ready' as const, value: {}, user: {}, revision: 1, writable: true }
+  ReactDOMClient.createRoot(element).render(<GenuiSettings form={{
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    mutate: async ops => { settingsWrites.push(...ops); return true },
+  }} />)
+}
+window.fixture = { actions, showSettings, settingsWrites, set: patch => state.set({ ...state.getSnapshot(), ...patch }),
   panel: () => getPanelSpec('browser-session'), unload: dispose, ctx }

@@ -19,6 +19,6 @@ export declare const RENDER_UI_TOOL_GUIDANCE = "- Tool channel: render_ui \u5DE5
  * Build the `genui:fence` section text for the given settings.
  * @param config - resolved settings; defaults reproduce {@link GENUI_SECTION_TEXT}.
  */
-export declare function buildGenuiSectionText(config?: GenuiConfig): string;
+export declare function buildGenuiSectionText(config?: GenuiConfig, docsAvailable?: boolean): string;
 /** The section text with default settings (kept as a named export for callers and tests). */
 export declare const GENUI_SECTION_TEXT: string;

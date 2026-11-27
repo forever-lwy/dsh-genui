@@ -21,5 +21,5 @@ export interface NativeDocument {
 /** Ordered replay of committed results and closed fences; never pending tool args. */
 export declare function nativeDocument(events: readonly SessionEvent[], sessionId: string): NativeDocument | null;
 /** Native services are optional, late-bound, and owned by the plugin lifetime. */
-export declare function installDshGoNative(ctx: Context): void;
+export declare function installDshGoNative(ctx: Context, fenceEnabled?: boolean | (() => boolean)): void;
 export {};

@@ -10,7 +10,7 @@
  * - **默认开启。** 插件配置中的 `fenceFeedback: false` 可以关闭回合转向。
  * - **修正上限。** 每个 turn 最多发送两条 correction；render failure 和 delivery reminder 共用上限，
  *   每个 fence body 在当前回合中最多修正一次，新回合可重新修正。
- * - **仅含 reasoning 的恢复。** 已验证的 GenUI 回合若只以 reasoning block 结束，使用宿主的
+ * - **无正文的恢复。** 已验证的 GenUI 回合只有思考或空白文本时，使用宿主的
  *   `EMPTY_RESPONSE` retry policy。
  * - **Never for subagents.** A child session's fence belongs to a parent reply.
  * - **Shared fence matching.** GenUI labels use the renderer's case/punctuation

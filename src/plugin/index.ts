@@ -9,6 +9,11 @@
  * @module @changfenhuang/dsh-genui
  */
 
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type SkillRegistry from '@deepseek-ai/dsh-skill'
+import type ToolRuntime from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { COMPONENT_SCHEMAS } from '../client/genui-runtime/schema.ts'
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
@@ -123,6 +128,7 @@ export async function serveGenuiAsset(
 export { GENUI_SECTION_TEXT, buildGenuiSectionText } from './prompt.ts'
 export { Config } from './config.ts'
 export type { GenuiConfig } from './config.ts'
+export type GenuiPluginConfig = Partial<Omit<GenuiConfig, 'html'>> & { html?: Partial<GenuiConfig['html']> }
 
 /**
  * Register the GenUI output-language section and the render_ui tool.
@@ -134,6 +140,14 @@ export type { GenuiConfig } from './config.ts'
 // instead (see apply).
 export const name = '@changfenhuang/dsh-genui'
 export const inject = ['systemPrompt']
+
+const GENUI_QUICK_REFERENCE = [
+  '## 组件词汇（只允许这些 type）',
+  Object.keys(COMPONENT_SCHEMAS).map(type => `\`${type}\``).join(' · '),
+  '- chart: kind (bars/line/donut), data [{label,value}]; table: columns + rows; callout: content, tone (info/success/warning/error).',
+  '- stat: label + value; keyvalue: pairs [{key,value}]; steps: steps [{title}]; file-tree: items [{name,type}] (file/dir).',
+  '- button/choices 需要 action 才能回传。请遵循当前校验设置。',
+].join('\n')
 
 const BUNDLED_SKILL_RANK = 600
 const BUNDLED_SKILL_PROVIDER = 'dsh-genui'
@@ -151,13 +165,23 @@ function frontmatterField(front: string, key: string): string | undefined {
   return line?.[1]?.replace(/^['"]|['"]$/gu, '')
 }
 
+/** Recognize the callable loader contract in the agent's view, including preset-owned tools. */
+function isSkillLoader(tool: ToolDefinition | undefined): boolean {
+  const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+  const input = tool?.parameters?.properties
+  const output = tool?.output?.schema
+  return record(input) && record(input.name) && input.name.type === 'string'
+    && record(output) && record(output.properties) && record(output.properties.content)
+    && output.properties.content.type === 'string'
+}
+
 /** Register through the provider path so source=bundled also gets bundled precedence. */
 function bundledSkillProvider(config: () => GenuiConfig): SkillProvider {
   const moduleDirectory = dirname(fileURLToPath(new URL(import.meta.url)))
   const path = basename(moduleDirectory) === 'plugin'
     ? resolve(moduleDirectory, '../../SKILL.md')
     : resolve(moduleDirectory, '../SKILL.md')
-  const raw = readFileSync(path, 'utf8')
+  const raw = readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
   const end = raw.indexOf('\n---\n', 4)
   if (!raw.startsWith('---\n') || end < 0) throw new Error('genui SKILL.md has invalid frontmatter')
   const description = frontmatterField(raw.slice(4, end), 'description')
@@ -189,15 +213,44 @@ function bundledSkillProvider(config: () => GenuiConfig): SkillProvider {
 }
 
 export function apply(ctx: Context, input?: unknown): void {
-  installDshGoNative(ctx)
   // Fork: every setting is volatile (the DSH settings page edits it in place
   // and the loader emits `loader/volatile-update` instead of remounting), so
   // everything below reads the current snapshot rather than a captured value.
   let config = snapshotGenuiConfig(input)
-  ctx.systemPrompt.section({
-    name: 'genui:fence',
-    order: ctx.systemPrompt.getSectionOrder('STRUCTURED_OUTPUT'),
-    text: () => buildGenuiSectionText(config),
+  installDshGoNative(ctx, () => config.fenceSection !== false)
+  const order = ctx.systemPrompt.getSectionOrder('STRUCTURED_OUTPUT')
+  ctx.systemPrompt.section({ name: 'genui:fence', order, text: () => buildGenuiSectionText(config) })
+  ctx.systemPrompt.section({ name: 'genui:reference', order, interpolate: false, text: 'dsh-genui:component-reference' })
+  ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+    const assembly = await next()
+    const tools = ctx.reflect.get('tools') as ToolRuntime | undefined
+    const schemas = tools?.schemas?.(context.scope) ?? []
+    const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
+    const visible = (name: string) => schemas.some(tool => tool.name === name)
+      && (sdk === undefined || sdk.text.includes(name))
+    const docs = visible('genui_docs')
+    const reference = config.fenceSection !== false || (config.renderUiTool && visible('render_ui'))
+    let loadSkill = false
+    const skills = ctx.reflect.get('skills') as SkillRegistry | undefined
+    if (config.fenceSection !== false && skills && visible('skill') && isSkillLoader(tools?.get?.('skill', context.scope))) {
+      const agent = context.scope as Agent | undefined
+      const directory = ctx.reflect.get('workingDirectory') as { ensure(agent: Agent, signal?: AbortSignal): Promise<string> } | undefined
+      const cwd = agent?.session && directory ? await directory.ensure(agent, context.signal) : undefined
+      const lookup = { scope: context.scope, signal: context.signal, cwd }
+      const summary = (await skills.list(lookup)).find(skill => skill.name === 'genui')
+      if (summary?.invocation.modelInvocable) loadSkill = (await skills.get('genui', lookup))?.invocation.modelInvocable === true
+    }
+    return {
+      ...assembly,
+      sections: assembly.sections.filter(section => section.name !== 'genui:fence' || config.fenceSection !== false).map(section => {
+        if (section.name === 'genui:reference') return { ...section, text: reference && !docs ? GENUI_QUICK_REFERENCE : '' }
+        if (section.name !== 'genui:fence') return section
+        const text = buildGenuiSectionText(config, docs)
+        const guidance = loadSkill ? '\nFor layout, call the skill tool to load `genui`. Current component fields come from '
+          + (docs ? 'the `genui_docs` tool.' : 'the reference in this prompt.') : ''
+        return { ...section, text: text + guidance }
+      }),
+    }
   })
   installFenceFeedback(ctx, () => config.fenceFeedback, () => config.renderUiTool)
   // Hosts without tool access keep the fence channel. The dependency fiber
@@ -210,12 +263,12 @@ export function apply(ctx: Context, input?: unknown): void {
   let registered = ''
   const syncTools = (): void => {
     const scope = toolsCtx
-    const wanted = `${config.renderUiTool}:${config.validation !== 'skip'}`
+    const wanted = `${config.renderUiTool}:${config.validation !== 'skip'}:${config.fenceSection !== false}`
     if (scope === undefined || wanted === registered) return
     disposeTools()
     const disposers: Array<() => void> = []
     if (config.renderUiTool) disposers.push(scope.tools.register(createRenderUiTool()) as unknown as () => void)
-    if (config.validation !== 'skip') disposers.push(scope.tools.register(createValidateDshUiTool()) as unknown as () => void)
+    if (config.validation !== 'skip') disposers.push(scope.tools.register(createValidateDshUiTool(config.fenceSection !== false)) as unknown as () => void)
     // Fork: component details are read on demand instead of living in the skill body.
     disposers.push(scope.tools.register(docsTool) as unknown as () => void)
     registered = wanted

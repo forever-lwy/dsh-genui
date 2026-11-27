@@ -1,4 +1,4 @@
-/** Real rc.3 HOC dispatch and Chromium; no running DSH or provider credentials. */
+/** Real rc.5 HOC dispatch and Chromium; no running DSH or provider credentials. */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -66,6 +66,13 @@ try {
   assert.equal(await imageButton.isVisible(), true)
   await page.screenshot({ path: resolve(out, 'image-mobile.png'), fullPage: true })
   await page.setViewportSize({ width: 1100, height: 900 })
+  await page.evaluate(() => window.fixture.set({ code: JSON.stringify({ items: [
+    { type: 'x-post', author: { name: 'Draft author' }, posts: [{ text: 'X preview from a native fence' }] },
+    { type: 'linkedin-post', author: { name: 'Draft author' }, text: 'LinkedIn preview from a native fence' },
+  ] }) }))
+  await page.getByText('X preview from a native fence', { exact: true }).waitFor()
+  await page.getByText('LinkedIn preview from a native fence', { exact: true }).waitFor()
+  await page.screenshot({ path: resolve(out, 'social-previews.png'), fullPage: true })
   await page.evaluate(() => window.fixture.set({ lang: 'json' }))
   await page.locator('[data-code-block-content]').waitFor()
   assert.equal(await page.locator('[data-genui]').count(), 0)
@@ -81,10 +88,15 @@ try {
   await page.evaluate(() => window.fixture.unload())
   await page.locator('[data-code-block-content]').waitFor()
   assert.equal(await page.locator('[data-genui-html]').count(), 0)
+  await page.evaluate(() => window.fixture.showSettings())
+  const fenceModes = page.locator('input[name$="-fence-section"]')
+  await fenceModes.last().check()
+  await page.locator('[data-action="save"]').click()
+  assert.deepEqual(await page.evaluate(() => window.fixture.settingsWrites), [{ op: 'set', path: ['fenceSection'], value: false }])
   assert.deepEqual(errors, [])
-  await writeFile(resolve(out, 'results.json'), JSON.stringify({ host: '0.2.2-rc.3', passed: [
+  await writeFile(resolve(out, 'results.json'), JSON.stringify({ host: '0.2.2-rc.5', passed: [
     'real host HOC dispatch', 'streaming input retention', 'session action routing', 'ordinary JSON fallback',
-    'invalid fence diagnostic', 'settled panel publication', 'SVG', 'HTML iframe', 'plugin unload', 'settled tail preservation', 'image dialog and focus return', 'mobile image visibility',
+    'invalid fence diagnostic', 'settled panel publication', 'SVG', 'HTML iframe', 'plugin unload', 'settled tail preservation', 'image dialog and focus return', 'mobile image visibility', 'X and LinkedIn previews', 'save disabled fence mode',
   ] }, null, 2) + '\n')
-  console.log('PASS: 12 native fence checks in Chromium with the published DSH rc.3 renderer')
+  console.log('PASS: 14 native fence and settings checks in Chromium with the published DSH rc.5 renderer')
 } finally { await browser?.close(); await server.close() }

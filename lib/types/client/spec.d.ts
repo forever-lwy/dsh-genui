@@ -48,7 +48,7 @@ export interface GenuiLayoutHints {
     /** Fork: whitelisted inline style for the node's outer element (client/theme.ts). */
     style?: GenuiNodeStyle;
 }
-export type GenuiNode = (GenuiText | GenuiRow | GenuiCol | GenuiGrid | GenuiCard | GenuiButton | GenuiInput | GenuiSelect | GenuiDatePicker | GenuiSegmentedControl | GenuiCheckbox | GenuiLink | GenuiImage | GenuiImageGroup | GenuiCompare | GenuiChoices | GenuiCarousel | GenuiAudio | GenuiVideo | GenuiBadge | GenuiStat | GenuiHero | GenuiProgress | GenuiDivider | GenuiList | GenuiTable | GenuiChart | GenuiTabs | GenuiAvatar | GenuiSpacer | GenuiPlot | GenuiCallout | GenuiSteps | GenuiKeyValue | GenuiDiff | GenuiJson | GenuiCode | GenuiRadio | GenuiSubmit | GenuiSwitch | GenuiSlider | GenuiTextarea | GenuiAccordion | GenuiCopy | GenuiMermaid | GenuiSvg | GenuiScene3D | GenuiMap | GenuiTimeline | GenuiFileTree | GenuiBreadcrumb | GenuiQuiz | GenuiDiagram | GenuiIcon | GenuiBlocks | GenuiArrow | GenuiEditor | GenuiEntityCard | GenuiPopover) & GenuiLayoutHints | (GenuiEChart & GenuiLayoutHints);
+export type GenuiNode = (GenuiText | GenuiRow | GenuiCol | GenuiGrid | GenuiCard | GenuiButton | GenuiInput | GenuiSelect | GenuiDatePicker | GenuiSegmentedControl | GenuiCheckbox | GenuiLink | GenuiImage | GenuiImageGroup | GenuiCompare | GenuiChoices | GenuiCarousel | GenuiAudio | GenuiVideo | GenuiBadge | GenuiStat | GenuiHero | GenuiProgress | GenuiDivider | GenuiList | GenuiTable | GenuiChart | GenuiTabs | GenuiAvatar | GenuiSpacer | GenuiPlot | GenuiCallout | GenuiSteps | GenuiKeyValue | GenuiDiff | GenuiJson | GenuiCode | GenuiRadio | GenuiSubmit | GenuiSwitch | GenuiSlider | GenuiTextarea | GenuiAccordion | GenuiCopy | GenuiMermaid | GenuiSvg | GenuiScene3D | GenuiMap | GenuiTimeline | GenuiFileTree | GenuiBreadcrumb | GenuiQuiz | GenuiDiagram | GenuiIcon | GenuiBlocks | GenuiArrow | GenuiEditor | GenuiEntityCard | GenuiPopover | GenuiXPost | GenuiLinkedInPost) & GenuiLayoutHints | (GenuiEChart & GenuiLayoutHints);
 /** A map is a local location picker, never an implicit action or geocoder. */
 export interface GenuiMapLocation {
     id: string;
@@ -163,6 +163,49 @@ export interface GenuiEntityCard {
     href?: string;
     sourceLabel?: string;
     actions?: GenuiEntityAction[];
+}
+/** Who a social post preview is attributed to. */
+export interface GenuiSocialAuthor {
+    name: string;
+    /** X handle without or with the leading `@`. */
+    handle?: string;
+    /** LinkedIn headline shown under the name. */
+    headline?: string;
+    /** http(s) or same-origin relative image; initials are drawn when missing or broken. */
+    avatar?: string;
+    verified?: boolean;
+}
+/** A post quoted inside an X post. */
+export interface GenuiXQuote {
+    text: string;
+    name?: string;
+    handle?: string;
+}
+/** One post of an X thread. */
+export interface GenuiXPostItem {
+    text: string;
+    /** Up to four attached images (same URL rules as `image`). */
+    images?: string[];
+    quote?: GenuiXQuote;
+}
+/** Preview of an X post or thread, one card per post, with a weighted character counter. */
+export interface GenuiXPost {
+    type: 'x-post';
+    author: GenuiSocialAuthor;
+    posts: GenuiXPostItem[];
+    /** Free text shown after the handle, e.g. "Draft" or "2h". */
+    timestamp?: string;
+    /** Character limit per post; 280 unless the account has a longer limit. */
+    limit?: number;
+}
+/** Preview of a LinkedIn feed post with the "…see more" fold. */
+export interface GenuiLinkedInPost {
+    type: 'linkedin-post';
+    author: GenuiSocialAuthor;
+    text: string;
+    images?: string[];
+    device?: 'desktop' | 'mobile';
+    timestamp?: string;
 }
 /** A keyboard-operable floating explanation attached to a labelled trigger. */
 export interface GenuiPopover {
@@ -330,9 +373,9 @@ export interface GenuiChoices {
     /** `multi` cap; extra clicks are ignored instead of silently replacing. */
     max?: number;
     /**
-     * Paper member key. With `group`, the selection joins the block's shared
-     * answers registry instead of staying local, so a sibling `submit` can
-     * collect it and grade locally — this is what retires `radio`.
+     * Shared submission key. A sibling `submit` collects a label in single mode
+     * or an array of labels in multi mode. If an answer is set for local
+     * grading, the grouped question uses single mode.
      */
     group?: string;
     /** Correct option for LOCAL grading: index or label. */

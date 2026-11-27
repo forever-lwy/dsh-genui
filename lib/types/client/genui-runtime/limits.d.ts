@@ -45,6 +45,11 @@ export declare const GENUI_LIMITS: {
     readonly maxEditorChars: 12000;
     readonly maxEntityMetadata: 24;
     readonly maxEntityActions: 8;
+    /** Social post previews: posts per X thread, images per post, text length. */
+    readonly maxXThreadPosts: 25;
+    readonly maxSocialImages: 4;
+    readonly maxXPostText: 10000;
+    readonly maxLinkedInText: 6000;
     /** Maximum `quiz` options. */
     readonly maxQuizOptions: 8;
     /** Maximum `steps` / `timeline` / `breadcrumb` / `keyvalue` entries. */

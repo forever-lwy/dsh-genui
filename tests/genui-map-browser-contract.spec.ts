@@ -201,12 +201,12 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     expect(await readFile(prepared.auditFile, 'utf8')).toBe('')
     expect(await readFile(patch[1].insert[0].name, 'utf8')).toContain('Refusing unexpected or extra model calls')
   })
-  it('requires the current rc.3 native-fence host in API and browser acceptance', async () => {
+  it('requires the current rc.5 native-fence host in API and browser acceptance', async () => {
     const workflow = parse(await readFile('.github/workflows/ci.yml', 'utf8'))
     expect(Object.keys(workflow.jobs)).toEqual(['check', 'browser-text-newlines', 'windows-pack', 'published-current'])
     expect(workflow.permissions).toBeUndefined()
     expect(workflow.jobs.check.strategy.matrix.include.map((lane: { 'host-ref': string }) => lane['host-ref']))
-      .toEqual(['dsh-v0.2.2-rc.3'])
+      .toEqual(['dsh-v0.2.2-rc.5'])
     const steps = workflow.jobs.check.steps
     const step = steps.find((s: { name?: string }) => s.name?.startsWith('Map real browser'))
     expect(step.run).toContain('--smoke --map --install tarball')
@@ -215,12 +215,12 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     expect(archive.with['retention-days']).toBe(7)
     expect(archive.with.path).not.toMatch(/HOME|\.log|profile|events\.jsonl/)
     const current = workflow.jobs['published-current'].steps
-    expect(current.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('check:host-api dsh-v0.2.2-rc.3')
-    expect(current.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs 0.2.2-rc.3')
+    expect(current.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('check:host-api dsh-v0.2.2-rc.5')
+    expect(current.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs 0.2.2-rc.5')
     for (const name of ['Current packed gallery and computed acceptance', 'Current packed Map browser acceptance']) {
       const acceptance = current.find((s: { name?: string }) => s.name === name)
       expect(acceptance.run).toContain('steps.pack.outputs.sha256')
-      expect(acceptance.env.DSH_HOST_VERSION).toBe('0.2.2-rc.3')
+      expect(acceptance.env.DSH_HOST_VERSION).toBe('0.2.2-rc.5')
       expect(acceptance['continue-on-error']).not.toBe(true)
     }
   })
@@ -236,10 +236,10 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
       expect(index).toBeLessThan(publish)
       expect(steps[index]['continue-on-error']).not.toBe(true)
     }
-    expect(steps.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('check:host-api dsh-v0.2.2-rc.3')
-    expect(steps.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs 0.2.2-rc.3')
+    expect(steps.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('check:host-api dsh-v0.2.2-rc.5')
+    expect(steps.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs 0.2.2-rc.5')
     for (const name of ['Current packed gallery and computed acceptance', 'Current packed Map browser acceptance']) {
-      expect(steps.find((s: { name?: string }) => s.name === name).env.DSH_HOST_VERSION).toBe('0.2.2-rc.3')
+      expect(steps.find((s: { name?: string }) => s.name === name).env.DSH_HOST_VERSION).toBe('0.2.2-rc.5')
     }
   })
   it('keeps Map mode separate from existing Gallery/Sidechat and validates before port probing', async () => {

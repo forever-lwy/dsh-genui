@@ -17,6 +17,7 @@ export interface GenuiHtmlConfig {
     maxHeight: number;
 }
 export interface GenuiConfig {
+    fenceSection: 'full' | 'minimal' | false;
     validation: GenuiValidationMode;
     /** Same-turn correction request when a final fence cannot render. */
     fenceFeedback: boolean;

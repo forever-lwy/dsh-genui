@@ -21,7 +21,9 @@
  * @module @forever-lwy/dsh-genui/client/answer-export
  */
 import { analyzeGenuiPortability } from './artifact/portability.ts'
-import { bootstrapSource, bundleElement, bytesToBase64, cachedBundle, escapeHtml, resolveMediaUrls } from './artifact/html.ts'
+import { collectGenuiMediaRefs } from './artifact/media.ts'
+import { bytesToBase64 } from './artifact/base64.ts'
+import { bootstrapSource, bundleElement, cachedBundle, escapeHtml, mediaPayload, resolveMediaUrls } from './artifact/html.ts'
 import { exportableBlockOf } from './artifact/registry.ts'
 import { downloadBlob, sanitizeArtifactFilename } from './artifact/download.ts'
 import type { GenuiArtifactV1, GenuiStandaloneAsset } from './artifact/types.ts'
@@ -105,11 +107,12 @@ async function fetchDataUrl(url: string, budget: { left: number }): Promise<stri
   try {
     const response = await fetch(url, { credentials: 'include' })
     if (!response.ok) return undefined
-    const blob = await response.blob()
-    if (blob.size > MAX_ASSET_BYTES || blob.size > budget.left) return undefined
-    budget.left -= blob.size
-    const bytes = new Uint8Array(await blob.arrayBuffer())
-    return `data:${blob.type || 'application/octet-stream'};base64,${bytesToBase64(bytes)}`
+    const declared = Number(response.headers.get('content-length'))
+    if (declared > MAX_ASSET_BYTES || declared > budget.left) return undefined
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength > MAX_ASSET_BYTES || bytes.byteLength > budget.left) return undefined
+    budget.left -= bytes.byteLength
+    return `data:${response.headers.get('content-type') || 'application/octet-stream'};base64,${bytesToBase64(bytes)}`
   } catch {
     return undefined
   }
@@ -262,7 +265,20 @@ function cloneRows(rows: HTMLElement[], host: HTMLElement, doc: Document, collec
 }
 
 /** Embed every image the clone references (blob:, same-origin and remote alike). */
-async function inlineImages(host: HTMLElement, budget: { left: number }): Promise<void> {
+async function inlineImages(host: HTMLElement, budget: { left: number }, artifacts: GenuiArtifactV1[]): Promise<Map<string, string>> {
+  const media = new Map<string, string>()
+  const embedded = new Map<string, string>()
+  const imageData = new Map<string, string>()
+  const base = new URL(document.baseURI)
+  for (const artifact of artifacts) {
+    for (const ref of collectGenuiMediaRefs(artifact.spec)) {
+      if (!ref.image || !ref.src) continue
+      const src = absoluteUrl(ref.src, base.href)
+      if (src === undefined) continue
+      const url = new URL(src)
+      if (url.protocol === base.protocol && url.host === base.host) embedded.set(ref.src, src)
+    }
+  }
   const images = [...host.querySelectorAll('img')]
   await Promise.all(images.map(async img => {
     img.removeAttribute('srcset')
@@ -272,8 +288,18 @@ async function inlineImages(host: HTMLElement, budget: { left: number }): Promis
     const absolute = absoluteUrl(src, document.baseURI)
     if (absolute === undefined) return
     const data = await fetchDataUrl(absolute, budget)
+    if (data?.startsWith('data:image/')) imageData.set(absolute, data)
     img.setAttribute('src', data ?? absolute)
   }))
+  // Carousel slides and social post images may not be mounted in the static copy.
+  for (const [reference, url] of embedded) {
+    const data = imageData.get(url) ?? await fetchDataUrl(url, budget)
+    if (data?.startsWith('data:image/')) {
+      imageData.set(url, data)
+      media.set(reference, data)
+    }
+  }
+  return media
 }
 
 /** Script in the exported page: size and theme for frames, runtime mount for blocks. */
@@ -347,7 +373,7 @@ export async function buildAnswerHtml(anchor: Element, options: AnswerExportOpti
     throw new AnswerExportError('empty')
   }
   const budget = { left: MAX_TOTAL_INLINE_BYTES }
-  const [css] = await Promise.all([collectCss(budget), inlineImages(host, budget)])
+  const [css, media] = await Promise.all([collectCss(budget), inlineImages(host, budget, collected.artifacts)])
 
   // GenUI runtime + the engines the blocks need.
   let runtimePart = ''
@@ -359,6 +385,7 @@ export async function buildAnswerHtml(anchor: Element, options: AnswerExportOpti
       const runtime = await cachedBundle('standalone-runtime.js', 'runtime')
       const encoded = bytesToBase64(new TextEncoder().encode(JSON.stringify(collected.artifacts)))
       runtimePart = `<script type="application/octet-stream" id="genui-export-artifacts">${encoded}</script>
+${mediaPayload(media)}
 ${engines.join('\n')}
 ${bundleElement('runtime', runtime)}
 <script>${runtimeMountScript()}</script>`

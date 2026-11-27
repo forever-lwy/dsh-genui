@@ -8,12 +8,30 @@ import * as GenUI from '../src/plugin/index.ts'
 
 import { COMPONENT_SCHEMAS } from '../src/client/genui-runtime/schema.ts'
 
-/** Boot the plugin and return the assembled system-prompt sections. */
-async function assemble(config?: Record<string, unknown>) {
+/** Assemble the prompt with a visible Skill tool when requested. */
+async function assemble(config?: GenUI.GenuiPluginConfig, skillTool: boolean | 'scoped' | 'incompatible' = true, userSkill?: string) {
   const ctx = new Context()
+  const scope = skillTool === 'scoped' || skillTool === 'incompatible' ? {} : undefined
   await ctx.plugin(SystemPrompt)
+  if (skillTool) {
+    await ctx.plugin(SkillRegistry)
+    if (userSkill !== undefined) {
+      const candidate = { name: 'genui', description: 'User GenUI guidance', invocation: { modelInvocable: true, userInvocable: true }, source: 'user-dsh', provider: 'test-user', rank: 0, locator: 'user-genui' }
+      ctx.skills.registerProvider(() => ({ name: 'test-user', list: async () => [candidate], get: async () => ({ ...candidate, content: userSkill }) }))
+    }
+    const loader = { name: 'skill', parameters: { type: 'object', properties: { name: { type: 'string' } } }, output: { schema: { type: 'object', properties: { content: { type: 'string' } } } } }
+    const definitions = new Map<string, { name: string }>([['skill', skillTool === 'incompatible' ? { name: 'skill' } : loader]])
+    ctx.provide('tools', {
+      register: (tool: { name: string }) => {
+        definitions.set(tool.name, tool)
+        return () => { definitions.delete(tool.name) }
+      },
+      get: (name: string, viewingScope?: object) => name === 'skill' && scope && viewingScope !== scope ? undefined : definitions.get(name),
+      schemas: () => [...definitions.values()].map(tool => ({ name: tool.name })),
+    } as never)
+  }
   await ctx.plugin(GenUI, config as never)
-  return ctx.systemPrompt.assemble({})
+  return ctx.systemPrompt.assemble({ scope: scope as never })
 }
 
 /**
@@ -58,6 +76,29 @@ function emitTurnStopping(ctx: Context, session: object, steer: (message: { cont
 }
 
 describe('genui:fence section', () => {
+  it('uses the scoped Skill loader for layout and the current docs tool for fields when a user Skill shadows it', async () => {
+    for (const fenceSection of ['full', 'minimal'] as const) {
+      const result = await assemble({ fenceSection }, 'scoped', 'Older fields and custom layout preferences.')
+      const fence = result.sections.find(section => section.name === 'genui:fence')!.text
+      expect(fence).toContain('call the skill tool to load `genui`')
+      expect(fence).toContain('Current component fields come from the `genui_docs` tool.')
+      expect(result.sections.find(section => section.name === 'genui:reference')?.text).toBe('')
+      if (fenceSection === 'minimal') expect(fence.length).toBeLessThanOrEqual(300)
+    }
+    const incompatible = await assemble({ fenceSection: 'minimal' }, 'incompatible')
+    expect(incompatible.sections.find(section => section.name === 'genui:fence')?.text).not.toContain('call the skill tool')
+  })
+
+  it('supplies the compact reference when docs are unavailable and honors the disabled fence mode', async () => {
+    const fallback = await assemble({ fenceSection: 'minimal' }, false)
+    const ref = fallback.sections.find(section => section.name === 'genui:reference')!.text
+    for (const type of Object.keys(COMPONENT_SCHEMAS)) expect(ref).toContain(type)
+    expect(fallback.sections.find(section => section.name === 'genui:fence')!.text).not.toContain('genui_docs')
+    const disabled = await assemble({ fenceSection: false }, false)
+    expect(disabled.sections.find(section => section.name === 'genui:fence')).toBeUndefined()
+    expect(disabled.sections.find(section => section.name === 'genui:reference')?.text).toBe('')
+  })
+
   it('registers the dsh-ui fence language section', async () => {
     const assembly = await assemble()
     const names = assembly.sections.map(s => s.name)

@@ -19,6 +19,7 @@ export interface GenuiHtmlConfig {
 }
 
 export interface GenuiConfig {
+  fenceSection: 'full' | 'minimal' | false
   validation: GenuiValidationMode
   /** Same-turn correction request when a final fence cannot render. */
   fenceFeedback: boolean
@@ -30,6 +31,7 @@ export interface GenuiConfig {
 }
 
 export const DEFAULT_GENUI_CONFIG: GenuiConfig = Object.freeze({
+  fenceSection: 'full',
   validation: 'always',
   fenceFeedback: true,
   renderUiTool: false,
@@ -37,7 +39,7 @@ export const DEFAULT_GENUI_CONFIG: GenuiConfig = Object.freeze({
   exportAnswer: true,
 }) as GenuiConfig
 
-const SECTIONS = ['validation', 'fenceFeedback', 'renderUiTool', 'html', 'exportAnswer'] as const
+const SECTIONS = ['fenceSection', 'validation', 'fenceFeedback', 'renderUiTool', 'html', 'exportAnswer'] as const
 
 const d = DEFAULT_GENUI_CONFIG
 const read = (value: unknown): unknown =>
@@ -63,6 +65,7 @@ export function snapshotGenuiConfig(raw: unknown): GenuiConfig {
     ? Math.min(10000, Math.max(200, Math.round(html.maxHeight)))
     : d.html.maxHeight
   return {
+    fenceSection: out.fenceSection === false || out.fenceSection === 'minimal' ? out.fenceSection : d.fenceSection,
     validation,
     fenceFeedback: bool(out.fenceFeedback, d.fenceFeedback),
     renderUiTool: bool(out.renderUiTool, d.renderUiTool),

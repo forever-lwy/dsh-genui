@@ -1,4 +1,4 @@
-import type { GenuiSpec } from './spec.ts';
+import type { GenuiChoices, GenuiSpec } from './spec.ts';
 export type SubmissionMember = RadioSubmissionMember | CheckboxSubmissionMember | FieldSubmissionMember;
 export interface RadioSubmissionMember {
     kind: 'radio';
@@ -13,6 +13,8 @@ export interface CheckboxSubmissionMember {
     key: string;
     /** 来源文案模板 → 当前显示文案。 */
     choices: Map<string, string>;
+    /** Defined only for a grouped choices list. */
+    limit?: number;
 }
 export interface FieldSubmissionMember {
     kind: 'field';
@@ -43,6 +45,8 @@ export interface ResolvedSubmitState {
     localGradeEligible: boolean;
     hasOutOfScopePayload: boolean;
 }
+/** Grouped decisions can select several labels. Graded questions use one answer. */
+export declare function isGroupedMultiChoice(node: GenuiChoices): boolean;
 /** 从 spec 建立成员表，并诊断 submission key 和 submit.groups。 */
 export declare function analyzeSubmissionRegistry(spec: GenuiSpec, allowExternalGroups?: boolean): {
     registry: SubmissionRegistry;
