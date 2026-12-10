@@ -1,4 +1,4 @@
-/** rc.3-only real conversation oracle for the existing no-key smoke job.
+/** Real conversation checks for the existing no-key Map smoke job.
  * Runtime files live under the caller's disposable DSH_HOME. No installation,
  * credentials, persisted session seeding, production patches, or new server.
  */

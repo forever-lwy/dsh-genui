@@ -57,6 +57,9 @@ export declare const GENUI_LIMITS: {
     readonly maxTimelineItems: 24;
     readonly maxBreadcrumbItems: 12;
     readonly maxKeyValuePairs: 24;
+    /** Maximum `schedule` / `gantt` top-level rows and items per group. */
+    readonly maxScheduleRows: 60;
+    readonly maxScheduleItemsPerGroup: 60;
     /** Maximum `file-tree` nesting. */
     readonly maxTreeDepth: 6;
     /** Maximum `blocks` figure rows / cells per row. Cells are data, not nodes,

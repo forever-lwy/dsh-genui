@@ -40,6 +40,11 @@ export interface EdgeLabelMetrics {
     /** Opaque label-mask width including horizontal padding. */
     boxWidth: number;
 }
+/** Fit title and metadata lines to the node while keeping whole text visible to assistive technology. */
+export declare function wrapNodeText(text: string, width: number, fontSize: number, maxLines: number): Array<{
+    text: string;
+    width: number;
+}>;
 /**
  * Measure labels using the 8px Geist Mono advance: 0.6em for Latin glyphs,
  * 1em for CJK/full-width/emoji graphemes, plus the renderer's 0.5px tracking.
@@ -58,7 +63,7 @@ export declare function attachPoint(box: Box, toward: Box, prefer: Port | undefi
 /**
  * Build an orthogonal path between two attach points. Same-axis endpoints use
  * a straight segment (the one sanctioned case); every bend is a quarter arc
- * of radius R.
+ * of radius R with proper directional signs.
  */
 export declare function orthogonalPath(a: Attach, b: Attach): string;
 /**
@@ -87,3 +92,14 @@ export declare function labelGeometry(a: Attach, b: Attach): {
 };
 /** Hop / bridge arc for a crossing connector (applied to the less important edge). */
 export declare function bridgePath(cx: number, cy: number, horizontal: boolean): string;
+/** Find a clear orthogonal path only when a third node blocks the default route.
+ * The grid contains port centers and the free channels outside the boxes. Each
+ * step stays outside all node interiors; its cost favors short paths with few bends.
+ */
+export declare function detourAroundNodes(from: Box, to: Box, obstacles: Box[]): Point[] | undefined;
+/** Place the label on the longest clear leg of the detour. */
+export declare function drawDetour(points: Point[]): {
+    d: string;
+    labelCx: number;
+    labelCy: number;
+};

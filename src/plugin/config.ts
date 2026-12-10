@@ -26,7 +26,7 @@ export const Config: z<GenuiConfig> = z.object({
   renderUiTool: z.boolean().default(d.renderUiTool).volatile()
     .description('注册 render_ui 工具（渲染为独立的工具卡片；关闭后只用正文内联围栏）'),
   html: z.object({
-    enabled: z.boolean().default(d.html.enabled).description('允许 ```dsh-html 自定义画面（沙箱 iframe，内联在回答中）'),
+    enabled: z.boolean().default(d.html.enabled).description('允许 dsh-html 围栏和 visual 组件渲染自定义画面（沙箱 iframe，内联在回答中）'),
     scripts: z.boolean().default(d.html.scripts).description('允许画面中的脚本（动画、交互、canvas）'),
     remote: z.boolean().default(d.html.remote).description('允许加载 https 外部资源（图片、字体、CDN 脚本）'),
     maxHeight: z.natural().min(200).max(10000).default(d.html.maxHeight).description('画面自适应高度上限（像素）'),

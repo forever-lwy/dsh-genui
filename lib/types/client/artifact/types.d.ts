@@ -20,6 +20,8 @@ export interface GenuiPortabilityReport {
     customTypes: string[];
     externalMedia: string[];
     hasModelActions: boolean;
+    /** The exported document needs to embed a local srcdoc. */
+    hasVisual?: true;
 }
 export type GenuiExportErrorCode = 'unsupported-custom-component' | 'runtime-fetch-failed' | 'asset-fetch-failed' | 'artifact-invalid' | 'download-failed';
 /** 导出流程遇到可供界面识别的错误时使用。 */

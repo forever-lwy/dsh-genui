@@ -15,7 +15,7 @@
  * React, no DOM, fully unit-testable.
  * @module @changfenhuang/dsh-genui/client/blocks/diagram/layout
  */
-import type { GenuiDiagram, GenuiDiagramEdge, GenuiDiagramNode } from '../../spec.ts';
+import type { GenuiDiagram, GenuiDiagramEdge, GenuiDiagramNode, GenuiDiagramZone } from '../../spec.ts';
 import { type Box } from './geometry.ts';
 export interface LayoutNode {
     node: GenuiDiagramNode;
@@ -26,8 +26,11 @@ export interface LayoutEdge {
     /** Resolved box references for routing. */
     fromId: string;
     toId: string;
-    /** Horizontal center of a label slot when row layout allocates a widened gap. */
+    /** Horizontal center of a label slot when row layout allocates a widened gap or detour. */
     labelCx?: number | undefined;
+    /** Final SVG path and measured label position shared by all render passes. */
+    path?: string;
+    labelBox?: Box;
 }
 export interface DiagramLayout {
     nodes: LayoutNode[];
@@ -36,8 +39,6 @@ export interface DiagramLayout {
     width: number;
     height: number;
 }
-/**
- * Resolve a diagram spec into a positioned layout. `parentOf` lets tree-like
- * kinds pass their hierarchy; other rule kinds use a generic grid.
- */
+/** Match the opaque title plate painted by renderZone in index.tsx. */
+export declare function zoneTitleBox(zone: GenuiDiagramZone): Box;
 export declare function resolveLayout(diagram: GenuiDiagram, parentOf?: (id: string) => string | undefined): DiagramLayout;

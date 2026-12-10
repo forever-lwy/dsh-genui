@@ -55,6 +55,7 @@ export declare const BUTTON_TONES: readonly ["primary", "danger", "success", "gh
 export declare const BADGE_TONES: readonly ["success", "warn", "danger", "accent"];
 export declare const INPUT_TYPES: readonly ["text", "email", "password", "color", "number"];
 export declare const DATE_PICKER_MODES: readonly ["single", "range"];
+export declare const SCHEDULE_VIEWS: readonly ["week", "timeline"];
 export declare const CALLOUT_TONES: readonly ["info", "success", "warning", "error"];
 export declare const CHART_KINDS: readonly ["bars", "line", "donut"];
 export declare const PLOT_KINDS: readonly ["line", "area", "scatter"];

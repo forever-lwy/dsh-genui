@@ -1,5 +1,6 @@
 import { type GenuiArtifactV1, type GenuiStandaloneAsset } from './types.ts';
 import type { GenuiSpec } from '../spec.ts';
+export declare function visualSettingsMeta(): string;
 /** 转义 HTML 属性和标题中的文本。 */
 export declare function escapeHtml(value: string): string;
 /** 获取并缓存构建产物字节，失败时保留可识别的导出错误。 */

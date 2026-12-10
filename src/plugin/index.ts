@@ -141,13 +141,17 @@ export type GenuiPluginConfig = Partial<Omit<GenuiConfig, 'html'>> & { html?: Pa
 export const name = '@changfenhuang/dsh-genui'
 export const inject = ['systemPrompt']
 
-const GENUI_QUICK_REFERENCE = [
-  '## 组件词汇（只允许这些 type）',
-  Object.keys(COMPONENT_SCHEMAS).map(type => `\`${type}\``).join(' · '),
-  '- chart: kind (bars/line/donut), data [{label,value}]; table: columns + rows; callout: content, tone (info/success/warning/error).',
-  '- stat: label + value; keyvalue: pairs [{key,value}]; steps: steps [{title}]; file-tree: items [{name,type}] (file/dir).',
-  '- button/choices 需要 action 才能回传。请遵循当前校验设置。',
-].join('\n')
+function quickReference(htmlEnabled: boolean): string {
+  return [
+    '## 组件词汇（只允许这些 type）',
+    Object.keys(COMPONENT_SCHEMAS).filter(type => type !== 'visual' || htmlEnabled).map(type => `\`${type}\``).join(' · '),
+    '- chart: kind (bars/line/donut), data [{label,value}]; table: columns + rows; callout: content, tone (info/success/warning/error).',
+    '- schedule / gantt: axis {start,end}, rows [{label,start,end}] or [{group,items}]; gantt supports dates, progress and milestones.',
+    htmlEnabled ? '- visual: html (self-contained HTML or SVG), optional title. Follow drawing settings.' : '',
+    '- stat: label + value; keyvalue: pairs [{key,value}]; steps: steps [{title}]; file-tree: items [{name,type}] (file/dir).',
+    '- button/choices 需要 action 才能回传。请遵循当前校验设置。',
+  ].filter(Boolean).join('\n')
+}
 
 const BUNDLED_SKILL_RANK = 600
 const BUNDLED_SKILL_PROVIDER = 'dsh-genui'
@@ -223,8 +227,11 @@ export function apply(ctx: Context, input?: unknown): void {
   ctx.systemPrompt.section({ name: 'genui:reference', order, interpolate: false, text: 'dsh-genui:component-reference' })
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const assembly = await next()
-    const tools = ctx.reflect.get('tools') as ToolRuntime | undefined
-    const schemas = tools?.schemas?.(context.scope) ?? []
+    const tools = ctx.reflect.get('tools') as (Pick<ToolRuntime, 'get'> & {
+      getAll?: (scope?: typeof context.scope) => readonly ToolDefinition[]
+      schemas?: (scope?: typeof context.scope) => readonly ToolDefinition[]
+    }) | undefined
+    const schemas = tools?.getAll?.(context.scope) ?? tools?.schemas?.(context.scope) ?? []
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
     const visible = (name: string) => schemas.some(tool => tool.name === name)
       && (sdk === undefined || sdk.text.includes(name))
@@ -243,7 +250,7 @@ export function apply(ctx: Context, input?: unknown): void {
     return {
       ...assembly,
       sections: assembly.sections.filter(section => section.name !== 'genui:fence' || config.fenceSection !== false).map(section => {
-        if (section.name === 'genui:reference') return { ...section, text: reference && !docs ? GENUI_QUICK_REFERENCE : '' }
+        if (section.name === 'genui:reference') return { ...section, text: reference && !docs ? quickReference(config.html.enabled) : '' }
         if (section.name !== 'genui:fence') return section
         const text = buildGenuiSectionText(config, docs)
         const guidance = loadSkill ? '\nFor layout, call the skill tool to load `genui`. Current component fields come from '

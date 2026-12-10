@@ -170,12 +170,12 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     expect(safeMapError(new Error('http://127.0.0.1:3190/?token=secret-token&key=other'))).toBe('http://127.0.0.1:3190/?token=[redacted]&key=[redacted]')
     expect(safeMapError('x'.repeat(3000))).toHaveLength(2500)
   })
-  it('sanitizes Map-only throw, outer console and host-log tail without changing other modes', async () => {
+  it('sanitizes Map and compatibility errors without changing other modes', async () => {
     const runner = await readFile('scripts/map-acceptance/run.mjs', 'utf8')
     const e2e = await readFile('scripts/e2e.mjs', 'utf8')
     expect(runner).toContain('throw new Error(safeMapError(error))')
-    expect(e2e).toContain("console.error('✗ e2e 异常:', MAP ? safeMapError(e) : e)")
-    expect(e2e).toContain("console.error(MAP ? safeMapError(lines.join('\\n') || '(空)')")
+    expect(e2e).toContain("console.error('✗ e2e 异常:', MAP || COMPAT ? safeMapError(e) : e)")
+    expect(e2e).toContain("console.error(MAP || COMPAT ? safeMapError(lines.join('\\n') || '(空)')")
   })
   it('prepares pinned official replay and explicitly excludes rc.1 host-action claims', async () => {
     const root = await mkdtemp(join(tmpdir(), 'map-replay-contract-')); directories.push(root)
@@ -224,29 +224,41 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
       expect(acceptance['continue-on-error']).not.toBe(true)
     }
   })
-  // Fork (forever-lwy): no npm publication; release.yml builds the `release`
-  // branch instead, so upstream's publish-job contract does not apply.
-  it.skip('requires successful older-host API and latest RC packed browser acceptance before npm publication', async () => {
-    const workflow = parse(await readFile('.github/workflows/release.yml', 'utf8'))
-    const steps = workflow.jobs.publish.steps
-    const publish = steps.findIndex((s: { name?: string }) => s.name === 'Publish to npm')
-    for (const name of ['Check published alpha API', 'Install exact published alpha host', 'Alpha packed gallery and computed acceptance', 'Alpha packed Map browser acceptance', 'Check published current API', 'Check previous published RC API', 'Install exact published current host', 'Current packed gallery and computed acceptance', 'Current packed Map browser acceptance']) {
-      const index = steps.findIndex((s: { name?: string }) => s.name === name)
-      expect(index).toBeGreaterThanOrEqual(0)
-      expect(index).toBeLessThan(publish)
-      expect(steps[index]['continue-on-error']).not.toBe(true)
-    }
-    expect(steps.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('check:host-api dsh-v0.2.2-rc.5')
-    expect(steps.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs 0.2.2-rc.5')
-    for (const name of ['Current packed gallery and computed acceptance', 'Current packed Map browser acceptance']) {
-      expect(steps.find((s: { name?: string }) => s.name === name).env.DSH_HOST_VERSION).toBe('0.2.2-rc.5')
-    }
+  it('pins the alpha host Cordis family before npm installation', async () => {
+    const source = await readFile('scripts/prepare-published-host.mjs', 'utf8')
+    const versions = [
+      ['@deepseek-ai/cordis', '4.0.6-alpha.1'],
+      ['@deepseek-ai/cosmokit', '1.8.7-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-group', '1.0.6-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-hmr', '1.0.21-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-include', '1.0.11-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-loader', '1.0.7-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-logger-console', '1.0.6-alpha.1'],
+      ['@deepseek-ai/cordis-plugin-timer', '1.1.8-alpha.1'],
+      ['@deepseek-ai/schemastery', '3.18.6-alpha.1'],
+    ]
+    const selection = source.indexOf('const overrides = { ...manifestOverrides, ...HOST_DEPENDENCY_OVERRIDES[version] }')
+    const write = source.indexOf('stringify({ overrides, allowBuilds:')
+    const install = source.indexOf("execFileSync('pnpm', ['add'")
+    expect(selection).toBeGreaterThan(0)
+    expect(write).toBeGreaterThan(selection)
+    expect(write).toBeLessThan(install)
+    expect(source).toContain('const manifestOverrides = Object.fromEntries(Object.entries(manifest.dependencies ?? {})')
+    for (const [name, version] of versions) expect(source).toContain(`'${name}': '${version}'`)
   })
+  it('publishes the prebuilt fork through the version tag', async () => {
+    const workflow = parse(await readFile('.github/workflows/release.yml', 'utf8'))
+    expect(workflow.on.push.tags).toEqual(['v*'])
+    const commands = workflow.jobs.release.steps.map((step: { run?: string }) => step.run ?? '').join('\n')
+    expect(commands).toContain('node scripts/release.mjs')
+    expect(commands).toContain('git push origin refs/heads/release')
+  })
+
   it('keeps Map mode separate from existing Gallery/Sidechat and validates before port probing', async () => {
     const source = await readFile('scripts/e2e.mjs', 'utf8')
     expect(source.indexOf('validateMapMode({')).toBeLessThan(source.indexOf('const probe = createServer()'))
     expect(source).toContain('MAP ? mapBrowserLaunchOptions(process.env.E2E_CHROMIUM)')
-    expect(source).toContain('} else if (SMOKE) {\n    galleryAssets = await startGalleryImageServer()')
+    expect(source).toContain('if (!COMPAT) galleryAssets = await startGalleryImageServer()')
     expect(source).toContain('await runGalleryFixedContexts({')
     expect(source).toContain('await runSidechatCI({')
   })

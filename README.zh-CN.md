@@ -6,7 +6,7 @@
 > - 技能按需加载：常驻提示只有组件目录，模型用 `genui_docs` 读取选中组件的细节；
 > - 回答操作栏“导出回答”：导出保留渲染效果的单文件 HTML（GenUI 块离线仍可交互）。
 
-0.17.1 沿用官方 `conversation.chat.markdown.fence` 槽位，渲染 `dsh-ui`、`dsh-html` 和 `svg`。主聊天的全局 DOM 观察器、语言猜测和独立 React 根维护已删除；普通 JSON 与无语言围栏保留为代码。表单持久状态、会话动作、面板去重沿用原有身份，侧聊继续通过显式 adapter 接入。
+同步上游 0.18.0 的日程表、甘特图、沙箱自由展示区和图表布局修复。 0.18.1 沿用官方 `conversation.chat.markdown.fence` 槽位，渲染 `dsh-ui`、`dsh-html` 和 `svg`。主聊天的全局 DOM 观察器、语言猜测和独立 React 根维护已删除；普通 JSON 与无语言围栏保留为代码。表单持久状态、会话动作、面板去重沿用原有身份，侧聊继续通过显式 adapter 接入。
 
 <div align="center">
 
@@ -18,7 +18,7 @@
 </p>
 
 [![npm version](https://img.shields.io/npm/v/@changfenhuang/dsh-genui.svg?style=flat-square&color=3B82F6)](https://www.npmjs.com/package/@changfenhuang/dsh-genui)
-[![DSH Compatibility](https://img.shields.io/badge/DSH-tested%200.2.2--rc.3-10B981?style=flat-square)](https://github.com/omdsh-dev/dsh-genui)
+[![DSH Compatibility](https://img.shields.io/badge/DSH-tested%200.2.2--rc.5-10B981?style=flat-square)](https://github.com/omdsh-dev/dsh-genui)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg?style=flat-square)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Topic: dsh-plugin](https://img.shields.io/badge/ecosystem-dsh--plugin-purple?style=flat-square)](https://github.com/topics/dsh-plugin)
@@ -151,6 +151,8 @@ dsh-genui 核心能力矩阵
 - **零破坏降级**：若未安装或禁用插件，`dsh-ui` 围栏将退回为优雅的 Markdown 代码块，绝不破坏会话内容。
 
 ### 2. 🎨 30+ 丰富组件生态 (Components Matrix)
+- **自由展示区（`visual`）**。模型可以在回复里排一张票、预览界面、画示意图，或做一个能直接操作的小工具。每块接收一段自包含的 HTML，可以内嵌 CSS、SVG 和 JavaScript。
+  - 组件选集里的「印间」海报编辑器支持修改标题、切换配色和图案、调整线条密度，以及在编辑和预览之间切换。[组件选集](https://omdsh-dev.github.io/dsh-genui/anthology.html) · [原型源码](src/client/examples/poster-studio.ts)
 - **展示与排版**：包含指标卡（`stat`，支持 Hero 超大字号与微趋势线 Sparkline）、表格（`table`）、时间线（`timeline`）、代码对比（`diff`）、步骤条（`steps`）、文件树（`file-tree`，支持点击展开折叠）、提示卡（`callout`）、徽章（`badge`）等。
 - **内容字号**：卡片字号会随宿主「设置 → 外观 → 内容字号」增大；宿主设置为 17px 或更小时保留各组件原有字号。独立导出的 HTML 保留原有字号。
 - **高级表格**：
@@ -187,7 +189,7 @@ dsh-genui 核心能力矩阵
   - **探索成就**：内置 12 项探索趣味成就，本地计数记录使用足迹。
 
 ### 6. 🛡️ 安全沙箱与容错自愈 (Safety & Self-Healing)
-- **严格安全防线**：所有组件严格受白名单结构约束，杜绝一切外部代码注入与 `eval` 执行；**严禁索取与收集密码、API Key 等任何敏感凭据**，密码类输入强制打码且绝不持久化。
+- GenUI 会校验组件字段。`visual` 的内容和脚本在与聊天页面隔离的浏览器沙箱中运行。GenUI 禁止索取密码、API Key 等敏感凭据，原生密码输入框始终打码且不持久化。
 - **同回合轮内自修 (Fence Steer Repair)**：若模型生成的 `dsh-ui` 围栏存在格式缺陷，插件自动捕获错误并在**同一回合内**将精确节点诊断反馈给模型，触发自主纠正与重发（可配置 `fenceFeedback: false` 关闭）。
 - **节点级自愈降级**：单个语法异常节点被静默舍弃，同级其他正常组件继续完好渲染，绝不因个别节点错误拖垮整屏界面；Mermaid 常见语法缺陷自动修复重试。
 

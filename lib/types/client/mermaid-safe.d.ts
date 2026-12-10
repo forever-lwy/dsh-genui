@@ -8,6 +8,7 @@
  * `javascript:` URIs. Exported for tests; `renderMermaid` is the only caller
  * in production. */
 export declare function assertSafeSvg(svg: string): void;
+export declare function mermaidKind(source: string): string;
 /**
  * Best-effort repair of common model-authored label mistakes in graph /
  * flowchart sources, used only when the original fails to render:
@@ -38,6 +39,13 @@ export declare function assertSafeSvg(svg: string): void;
  * nested quotes, and restored last.
  */
 export declare function repairMermaidSource(code: string): string;
+/** The ASCII-only Sankey lexer still owns all CSV quoting, separators and
+ * escaped quotes. Replace only Unicode runs in the body, then restore the
+ * node labels as DOM text. Existing ASCII names remain distinct. */
+export declare function prepareSankeySource(source: string): {
+    code: string;
+    restoreLabels?: (svg: SVGSVGElement) => void;
+};
 /**
  * Lenient repair for sources that omit the mandatory diagram-type
  * declaration line — the #1 failure mode of model-generated mermaid (chat

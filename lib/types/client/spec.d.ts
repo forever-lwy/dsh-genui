@@ -2,13 +2,13 @@
  * GenUI spec language: the declarative component tree a model emits inside a
  * ```dsh-ui fence in its reply, which GenuiBlock renders as real interactive
  * UI inline in the conversation. The vocabulary is a white list — the renderer
- * maps each node to DOM directly, with no arbitrary-HTML path (same
- * untrusted-output stance as MarkdownText).
+ * maps each node to a known renderer. The visual node owns an isolated
+ * browser document for model-authored HTML, outside the host DOM.
  *
  * v1 interactivity is client-side only: buttons, tabs, checkboxes, and inputs
  * are operable, but events do NOT flow back to the model.
  */
-import { POPOVER_PLACEMENTS, WHEN_OPS } from './genui-runtime/schema.ts';
+import { BLOCK_CELL_TONES, POPOVER_PLACEMENTS, SCHEDULE_VIEWS, WHEN_OPS } from './genui-runtime/schema.ts';
 import type { GenuiNodeStyle, GenuiTheme } from './theme.ts';
 /** One node in the component tree. */
 /** Layout hints accepted by every node: `span` is how many columns the node
@@ -48,7 +48,7 @@ export interface GenuiLayoutHints {
     /** Fork: whitelisted inline style for the node's outer element (client/theme.ts). */
     style?: GenuiNodeStyle;
 }
-export type GenuiNode = (GenuiText | GenuiRow | GenuiCol | GenuiGrid | GenuiCard | GenuiButton | GenuiInput | GenuiSelect | GenuiDatePicker | GenuiSegmentedControl | GenuiCheckbox | GenuiLink | GenuiImage | GenuiImageGroup | GenuiCompare | GenuiChoices | GenuiCarousel | GenuiAudio | GenuiVideo | GenuiBadge | GenuiStat | GenuiHero | GenuiProgress | GenuiDivider | GenuiList | GenuiTable | GenuiChart | GenuiTabs | GenuiAvatar | GenuiSpacer | GenuiPlot | GenuiCallout | GenuiSteps | GenuiKeyValue | GenuiDiff | GenuiJson | GenuiCode | GenuiRadio | GenuiSubmit | GenuiSwitch | GenuiSlider | GenuiTextarea | GenuiAccordion | GenuiCopy | GenuiMermaid | GenuiSvg | GenuiScene3D | GenuiMap | GenuiTimeline | GenuiFileTree | GenuiBreadcrumb | GenuiQuiz | GenuiDiagram | GenuiIcon | GenuiBlocks | GenuiArrow | GenuiEditor | GenuiEntityCard | GenuiPopover | GenuiXPost | GenuiLinkedInPost) & GenuiLayoutHints | (GenuiEChart & GenuiLayoutHints);
+export type GenuiNode = (GenuiText | GenuiRow | GenuiCol | GenuiGrid | GenuiCard | GenuiButton | GenuiInput | GenuiSelect | GenuiDatePicker | GenuiSegmentedControl | GenuiCheckbox | GenuiLink | GenuiImage | GenuiImageGroup | GenuiCompare | GenuiChoices | GenuiCarousel | GenuiAudio | GenuiVideo | GenuiBadge | GenuiStat | GenuiHero | GenuiProgress | GenuiDivider | GenuiList | GenuiTable | GenuiChart | GenuiTabs | GenuiAvatar | GenuiSpacer | GenuiPlot | GenuiCallout | GenuiSteps | GenuiKeyValue | GenuiDiff | GenuiJson | GenuiCode | GenuiRadio | GenuiSubmit | GenuiSwitch | GenuiSlider | GenuiTextarea | GenuiAccordion | GenuiCopy | GenuiMermaid | GenuiSvg | GenuiVisual | GenuiScene3D | GenuiMap | GenuiTimeline | GenuiSchedule | GenuiGantt | GenuiFileTree | GenuiBreadcrumb | GenuiQuiz | GenuiDiagram | GenuiIcon | GenuiBlocks | GenuiArrow | GenuiEditor | GenuiEntityCard | GenuiPopover | GenuiXPost | GenuiLinkedInPost) & GenuiLayoutHints | (GenuiEChart & GenuiLayoutHints);
 /** A map is a local location picker, never an implicit action or geocoder. */
 export interface GenuiMapLocation {
     id: string;
@@ -869,6 +869,12 @@ export interface GenuiSvg {
     title?: string;
     height?: number;
 }
+/** A freeform, self-contained HTML fragment in its own browsing context. */
+export interface GenuiVisual {
+    type: 'visual';
+    html: string;
+    title?: string;
+}
 /** Mermaid diagram: flowchart/sequence/class/gantt source rendered lazily. */
 export interface GenuiMermaid {
     type: 'mermaid';
@@ -911,6 +917,56 @@ export interface GenuiTimelineItem {
 export interface GenuiTimeline {
     type: 'timeline';
     items: GenuiTimelineItem[];
+}
+/** Same-day clock times in HH:mm. 24:00 is valid as an end only. */
+export interface GenuiScheduleRange {
+    start: string;
+    end: string;
+}
+export interface GenuiScheduleEvent extends GenuiScheduleRange {
+    label: string;
+    hint?: string;
+    tone?: typeof BLOCK_CELL_TONES[number];
+    color?: string;
+    action?: string;
+}
+export interface GenuiScheduleGroup {
+    group: string;
+    items: GenuiScheduleEvent[];
+}
+export type GenuiScheduleRow = GenuiScheduleEvent | GenuiScheduleGroup;
+export interface GenuiSchedule {
+    type: 'schedule';
+    title?: string;
+    /** Week columns by default. Timeline puts the shared clock axis across the top. */
+    view?: typeof SCHEDULE_VIEWS[number];
+    axis: GenuiScheduleRange;
+    rows: GenuiScheduleRow[];
+}
+export interface GenuiGanttEvent extends GenuiScheduleEvent {
+    /** Completion percentage (0..100) rendered inside the bar. */
+    progress?: number;
+    /** Point-in-time milestone diamond; `end` may be omitted or equal to `start`. */
+    milestone?: boolean;
+}
+export interface GenuiGanttGroup {
+    group: string;
+    items: GenuiGanttEvent[];
+    axis?: GenuiScheduleRange;
+    now?: string;
+    nowLabel?: string;
+}
+export type GenuiGanttRow = GenuiGanttEvent | GenuiGanttGroup;
+export interface GenuiGantt {
+    type: 'gantt';
+    title?: string;
+    /** Optional on gantt: inferred from top-level and shared-axis tasks when omitted. */
+    axis?: GenuiScheduleRange;
+    /** Reference timestamp marker drawn as a vertical line across the timeline. */
+    now?: string;
+    nowLabel?: string;
+    /** Each task gets a row. A group axis replaces the shared axis for that group. */
+    rows: GenuiGanttRow[];
 }
 export interface GenuiFileTreeNode {
     /** File or directory name. */
