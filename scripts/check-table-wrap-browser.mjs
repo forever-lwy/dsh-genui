@@ -49,7 +49,6 @@ try {
   if (browser === undefined) throw new Error('Install Chrome/Chromium or set BROWSER_BIN to an installed browser executable')
   server = await createServer({
     root, configFile: false,
-    optimizeDeps: { entries: ['tests/browser/table-wrap.html'] },
     server: { host: '127.0.0.1', port: 0, strictPort: true, watch: { ignored: ['**/.e2e-artifacts/**'] } },
     resolve: {
       dedupe: ['react', 'react-dom'],
@@ -58,6 +57,7 @@ try {
       ],
     },
     optimizeDeps: {
+      entries: ['tests/browser/table-wrap.html'],
       include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client'],
       force: true,
     },
