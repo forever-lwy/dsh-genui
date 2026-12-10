@@ -85,13 +85,14 @@ function namesOf(args: unknown): string[] {
 /** Answer one request: the sections asked for, filtered by settings, plus what was not found. */
 export function answerDocs(index: DocIndex, config: GenuiConfig, args: unknown): string {
   const names = namesOf(args)
-  const available = `components: ${index.components.join(', ')}\ntopics: ${index.topics.filter(topic => config.html.enabled || topic !== 'html').join(', ')}`
+  const visible = (name: string) => config.html.enabled || (name !== 'html' && name !== 'visual')
+  const available = `components: ${index.components.filter(visible).join(', ')}\ntopics: ${index.topics.filter(visible).join(', ')}`
   if (names.length === 0) return `[genui-docs] error=missing_items\nPass items, e.g. {"items":["table","chart"]}.\n${available}`
   const picked: DocSection[] = []
   const unknown: string[] = []
   for (const name of names.slice(0, MAX_ITEMS)) {
     const section = index.sections.get(name)
-    if (section === undefined || (section.key === 'html' && !config.html.enabled)) unknown.push(name)
+    if (section === undefined || !visible(section.key)) unknown.push(name)
     else if (!picked.includes(section)) picked.push(section)
   }
   const parts = picked.map(section => adaptSkillContent(section.text, config).trim())

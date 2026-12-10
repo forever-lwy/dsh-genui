@@ -1,6 +1,6 @@
 > **Fork note (forever-lwy)**: a personal fork of [omdsh-dev/dsh-genui](https://github.com/omdsh-dev/dsh-genui), package `@forever-lwy/dsh-genui`, installed from `github:forever-lwy/dsh-genui` (the default branch `release` carries prebuilt versions). Against upstream: Markdown-first prompting (prose answers stay Markdown however long); pre-render validation selectable as always / uncertain / skip on the plugin's settings page, `render_ui` off by default; a root `theme` and per-node `style`; sandboxed inline ```` ```dsh-html ```` drawings; on-demand component reference through `genui_docs` (the skill body is a ~9K core); and an "Export answer" action that saves a reply as a single HTML file with its rendering.
 
-Version 0.17.1 targets DSH `0.2.2-rc.5`. Its `dsh-ui`, `dsh-html` and `svg` fences use the official `conversation.chat.markdown.fence` layers. The global DOM observer, language recovery and detached React-root maintenance have been removed. Ordinary JSON and unlabelled fences keep the host's code view. Session actions, saved form state and settled panel publication retain their existing identities; explicit sidechat providers keep their scoped adapter.
+Includes upstream 0.18.0 schedules, Gantt charts, sandboxed visuals and chart layout fixes. Version 0.18.1 targets DSH `0.2.2-rc.5`. Its `dsh-ui`, `dsh-html` and `svg` fences use the official `conversation.chat.markdown.fence` layers. The global DOM observer, language recovery and detached React-root maintenance have been removed. Ordinary JSON and unlabelled fences keep the host's code view. Session actions, saved form state and settled panel publication retain their existing identities; explicit sidechat providers keep their scoped adapter.
 
 The native boundary is covered by `tests/native-fence.spec.tsx` and a real Chromium check using the published rc.3 slot renderer: `PLAYWRIGHT_BROWSERS_PATH=.e2e-artifacts/.browsers node scripts/check-native-fence-browser.mjs`. Local browser tools live under `.e2e-artifacts/pw`; no running DSH or model credential is used.
 
@@ -14,7 +14,7 @@ The native boundary is covered by `tests/native-fence.spec.tsx` and a real Chrom
 </p>
 
 [![npm version](https://img.shields.io/npm/v/@changfenhuang/dsh-genui.svg?style=flat-square&color=3B82F6)](https://www.npmjs.com/package/@changfenhuang/dsh-genui)
-[![DSH Compatibility](https://img.shields.io/badge/DSH-tested%200.2.2--rc.3-10B981?style=flat-square)](https://github.com/omdsh-dev/dsh-genui)
+[![DSH Compatibility](https://img.shields.io/badge/DSH-tested%200.2.2--rc.5-10B981?style=flat-square)](https://github.com/omdsh-dev/dsh-genui)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg?style=flat-square)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Topic: dsh-plugin](https://img.shields.io/badge/ecosystem-dsh--plugin-purple?style=flat-square)](https://github.com/topics/dsh-plugin)
@@ -147,6 +147,8 @@ dsh-genui Capabilities
 - **Graceful Fallback**: If the plugin is absent or disabled, fences degrade cleanly to standard Markdown code blocks without breaking the chat history.
 
 ### 2. 🎨 30+ Component Ecosystem
+- **Freeform visual (`visual`)**. The model can lay out a ticket, preview an interface, draw a diagram or build a small interactive tool directly in a reply. Each visual takes a self-contained HTML fragment with inline CSS, SVG and optional JavaScript.
+  - The poster editor in the component anthology lets you edit the title, switch palettes and motifs, adjust line density and preview the result. [Component anthology](https://omdsh-dev.github.io/dsh-genui/anthology.html) · [Prototype source](src/client/examples/poster-studio.ts)
 - **Display & Typography**: Hero banner, Stat cards (`stat` with eyebrow labels, deltas, and sparklines), Tables, Timelines, Code Diffs, Step progress, File trees (interactive expand/collapse), Callouts, and Badges.
 - **Content Font Size**: Card typography grows with the host's Appearance → Content Font Size setting above 17px. At 17px or below, each component keeps its existing size. Standalone HTML exports keep their existing sizes.
 - **Advanced Tables**:
@@ -184,7 +186,7 @@ dsh-genui Capabilities
   - **Achievements**: Unlock 12 built-in local exploration badges as you interact with various components.
 
 ### 6. 🛡️ Sandboxing, Guards & Self-Healing
-- **Security by Design**: Strictly whitelisted JSON components; zero script injection or `eval`; **strict prohibition of passwords or secret collection**.
+- GenUI validates component fields. A `visual` runs its markup and scripts in a sandboxed document isolated from the chat. GenUI prohibits requests for passwords and secrets.
 - **Same-Turn Fence Steering**: If a generated fence fails validation, diagnostic errors are fed back to the model within the **same turn** so it can self-correct (can be disabled via `fenceFeedback: false`).
 - **Resilient Fallbacks**: Malformed nodes are safely discarded while siblings render normally (single node errors never crash the fence); Mermaid syntax glitches are automatically repaired.
 

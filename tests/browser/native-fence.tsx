@@ -8,6 +8,7 @@ import * as slotsCore from '@deepseek-ai/dsh-client-ui-slots'
 import { FenceCodeBlock } from '@deepseek-ai/dsh-client-ui-primitives'
 import { installNativeFenceRenderer } from '../../src/client/native-fence.tsx'
 import { GenuiSettings, type PathOp } from '../../src/client/settings.tsx'
+import { setClientConfig } from '../../src/client/client-config.ts'
 import { getPanelSpec } from '../../src/client/panel-store.ts'
 import { STANDALONE_THEME_CSS } from '../../src/client/artifact/standalone-theme.ts'
 import { codeBlockLabels } from '../../src/client/primitive-labels.ts'
@@ -63,5 +64,5 @@ function showSettings() {
     mutate: async ops => { settingsWrites.push(...ops); return true },
   }} />)
 }
-window.fixture = { actions, showSettings, settingsWrites, set: patch => state.set({ ...state.getSnapshot(), ...patch }),
+window.fixture = { actions, setClientConfig, showSettings, settingsWrites, set: patch => state.set({ ...state.getSnapshot(), ...patch }),
   panel: () => getPanelSpec('browser-session'), unload: dispose, ctx }

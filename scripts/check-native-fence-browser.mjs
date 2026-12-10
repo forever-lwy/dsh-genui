@@ -14,6 +14,10 @@ const out = resolve(root, '.e2e-artifacts/native-fence')
 await mkdir(out, { recursive: true })
 const server = await createServer({ root, configFile: false,
   plugins: [{ name: 'published-host-renderer', configureServer(instance) {
+    instance.middlewares.use('/__standalone-runtime.js', async (_request, response) => {
+      response.setHeader('content-type', 'application/octet-stream')
+      response.end(await readFile(resolve(root, 'lib/assets/standalone-runtime.js')))
+    })
     instance.middlewares.use('/__host-renderer.js', async (_request, response) => {
       response.setHeader('content-type', 'application/javascript'); response.end(await readFile(renderer))
     })
@@ -73,6 +77,38 @@ try {
   await page.getByText('X preview from a native fence', { exact: true }).waitFor()
   await page.getByText('LinkedIn preview from a native fence', { exact: true }).waitFor()
   await page.screenshot({ path: resolve(out, 'social-previews.png'), fullPage: true })
+  const scheduleSpec = { items: [
+    { type: 'schedule', title: 'Workshop day', axis: { start: '08:00', end: '12:00' },
+      rows: [{ group: 'Monday', items: [{ label: 'Design lab', start: '09:00', end: '10:00' }] }] },
+    { type: 'gantt', title: 'Delivery plan', rows: [{ label: 'Review', start: '2026-12-10', end: '2026-12-11', progress: 50 }] },
+    { type: 'visual', title: 'Ticket', html: `<button onclick="this.textContent='Reserved'">Reserve</button>` },
+  ] }
+  await page.evaluate(spec => window.fixture.set({ code: JSON.stringify(spec) }), scheduleSpec)
+  await page.locator('[data-genui-schedule]').getByText('Design lab', { exact: true }).waitFor()
+  await page.locator('[data-genui-gantt]').getByText('Review', { exact: true }).first().waitFor()
+  const ticket = target => target.frameLocator('[data-genui-visual] > iframe').frameLocator('iframe').getByRole('button')
+  await ticket(page).click()
+  assert.equal(await ticket(page).textContent(), 'Reserved')
+  await page.screenshot({ path: resolve(out, 'schedule-and-visual.png'), fullPage: true })
+  await page.evaluate(() => window.fixture.setClientConfig({ html: { scripts: false } }))
+  await page.frameLocator('[data-genui-visual] > iframe').frameLocator('iframe').getByRole('button', { name: 'Reserve', exact: true }).waitFor()
+  await ticket(page).click()
+  assert.equal(await ticket(page).textContent(), 'Reserve')
+  const exported = await page.evaluate(async spec => {
+    const { createGenuiArtifact } = await import('/src/client/artifact/create.ts')
+    const { createStandaloneHtmlDocument } = await import('/src/client/artifact/html.ts')
+    const runtime = new Uint8Array(await (await fetch('/__standalone-runtime.js')).arrayBuffer())
+    return createStandaloneHtmlDocument(createGenuiArtifact(spec), new Map([['standalone-runtime.js', runtime]]))
+  }, scheduleSpec)
+  const offline = await browser.newPage()
+  try {
+    await offline.setContent(exported)
+    await ticket(offline).click()
+    assert.equal(await ticket(offline).textContent(), 'Reserve')
+  } finally { await offline.close() }
+  await page.evaluate(() => window.fixture.setClientConfig({ html: { enabled: false } }))
+  await page.locator('[data-genui-visual] > iframe').waitFor({ state: 'detached' })
+  await page.evaluate(() => window.fixture.setClientConfig({}))
   await page.evaluate(() => window.fixture.set({ lang: 'json' }))
   await page.locator('[data-code-block-content]').waitFor()
   assert.equal(await page.locator('[data-genui]').count(), 0)
@@ -96,7 +132,8 @@ try {
   assert.deepEqual(errors, [])
   await writeFile(resolve(out, 'results.json'), JSON.stringify({ host: '0.2.2-rc.5', passed: [
     'real host HOC dispatch', 'streaming input retention', 'session action routing', 'ordinary JSON fallback',
-    'invalid fence diagnostic', 'settled panel publication', 'SVG', 'HTML iframe', 'plugin unload', 'settled tail preservation', 'image dialog and focus return', 'mobile image visibility', 'X and LinkedIn previews', 'save disabled fence mode',
+    'invalid fence diagnostic', 'settled panel publication', 'SVG', 'HTML iframe', 'plugin unload', 'settled tail preservation', 'image dialog and focus return', 'mobile image visibility', 'X and LinkedIn previews', 'save disabled fence mode', 'schedule and Gantt layout', 'local visual interactions',
+    'disabled drawing scripts', 'offline visual permissions', 'disabled drawings',
   ] }, null, 2) + '\n')
-  console.log('PASS: 14 native fence and settings checks in Chromium with the published DSH rc.5 renderer')
+  console.log('PASS: 19 native fence and settings checks in Chromium with the published DSH rc.5 renderer')
 } finally { await browser?.close(); await server.close() }

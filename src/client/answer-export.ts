@@ -23,7 +23,7 @@
 import { analyzeGenuiPortability } from './artifact/portability.ts'
 import { collectGenuiMediaRefs } from './artifact/media.ts'
 import { bytesToBase64 } from './artifact/base64.ts'
-import { bootstrapSource, bundleElement, cachedBundle, escapeHtml, mediaPayload, resolveMediaUrls } from './artifact/html.ts'
+import { bootstrapSource, bundleElement, cachedBundle, escapeHtml, mediaPayload, resolveMediaUrls, visualSettingsMeta } from './artifact/html.ts'
 import { exportableBlockOf } from './artifact/registry.ts'
 import { downloadBlob, sanitizeArtifactFilename } from './artifact/download.ts'
 import type { GenuiArtifactV1, GenuiStandaloneAsset } from './artifact/types.ts'
@@ -425,6 +425,7 @@ ${bundleElement('runtime', runtime)}
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
 <meta name="referrer" content="no-referrer">
+${visualSettingsMeta()}
 <meta name="generator" content="@forever-lwy/dsh-genui answer export">
 <title>${escapeHtml(title)}</title>
 <style>${css.replace(/<\/style/giu, '<\\/style')}</style>

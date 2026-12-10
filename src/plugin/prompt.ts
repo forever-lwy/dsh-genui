@@ -27,7 +27,7 @@ const INTRO = `Render UI inside your reply with a fenced \`dsh-ui\` JSON block:
 用 \`genui_docs\` 按需读所选组件的字段与示例，同一会话不重复读。组件目录如下。
 
 - 布局: text 文字 · row/col 横排/竖排 · grid 网格（子节点 span 宽窄混排） · card 卡片 · carousel 横向轮播 · divider 分隔（可带章节名） · spacer 留白 · hero 封面块（一条回答最多一个）
-- 展示: badge 标签 · stat 指标 · progress 进度条/环 · list 列表 · table 表格（排序/筛选/行明细） · keyvalue 键值 · timeline 时间线 · file-tree 目录树 · breadcrumb 路径 · callout 提示框 · steps 步骤 · diff 代码改动 · json · code · copy 可复制文本 · avatar 头像 · image 图片 · image-group 图集 · compare 前后对比（改动汇报优先） · audio · video · icon 图标 · blocks 色块矩阵 · arrow 连接箭头
+- 展示: badge 标签 · stat 指标 · progress 进度条/环 · list 列表 · table 表格（排序/筛选/行明细） · keyvalue 键值 · timeline 时间线 · schedule 日程 · gantt 甘特图 · file-tree 目录树 · breadcrumb 路径 · callout 提示框 · steps 步骤 · diff 代码改动 · json · code · copy 可复制文本 · avatar 头像 · image 图片 · image-group 图集 · compare 前后对比（改动汇报优先） · audio · video · icon 图标 · blocks 色块矩阵 · arrow 连接箭头
 - 图表: chart {"kind":"bars|line|donut","data":[{"label":"...","value":n}]}（series：bars 分组/堆叠 / line 多序列） · echart ECharts（雷达/漏斗/热力/桑基等 preset 或 option 直通） · plot 函数图 · svg 单图预览
 - 交互: button 按钮 · input · textarea · editor 文本编辑 · select · date-picker 日期/区间 · segmented-control 分段选择 · checkbox · switch · slider · radio · submit 提交/交卷 · quiz 测验 · choices 带代价的方案选择 · link · tabs 标签页 · accordion 折叠 · popover 浮层说明
 - 高级: mermaid 流程/时序/甘特/ER · diagram 架构/流程图 · scene3d 3D 场景 · entity-card 实体卡 · map 地点地图 · x-post / linkedin-post 社交帖预览`
@@ -65,7 +65,7 @@ function htmlRules(html: GenuiConfig['html'], docsAvailable = true): string {
   const scripts = html.scripts ? '可用 <script>（动画/交互/canvas）' : '脚本已禁用，只用 HTML/CSS/SVG'
   const remote = html.remote ? '可加载 https 图片/字体/CDN 脚本' : '不能加载任何外部资源（图片用 data: 或内联 SVG）'
   return `
-- 自定义画面：内置组件表达不了的视觉（海报、插画、动画、特殊排版、小游戏）写 \`\`\`dsh-html 围栏（HTML 片段，沙箱内与正文内联渲染、${scripts}、${remote}）。${docsAvailable ? '写之前读 `genui_docs` 的 `html`。' : ''}文字、表格和内置组件能表达的不要用它。`
+- 自定义画面：visual 节点可放自包含 HTML/SVG 片段。内置组件表达不了的视觉（海报、插画、动画、特殊排版、小游戏）写 \`\`\`dsh-html 围栏（HTML 片段，沙箱内与正文内联渲染、${scripts}、${remote}）。${docsAvailable ? '写之前读 `genui_docs` 的 `html`。' : ''}文字、表格和内置组件能表达的不要用它。`
 }
 
 /**

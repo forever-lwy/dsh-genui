@@ -62,6 +62,16 @@ const arg = (name) => {
   const index = process.argv.indexOf(name)
   return index === -1 ? undefined : process.argv[index + 1]
 }
+function compatibilitySpec() {
+  return { items: [
+    { type: 'carousel', title: 'Gallery browser cards', items: [
+      { type: 'card', title: 'Compatibility', items: [{ type: 'button', label: 'Choose One', action: 'gallery-choose-one' }] },
+    ] },
+    { type: 'table', columns: ['Result'], rows: [['Exact host replay rendered']] },
+    { type: 'schedule', view: 'week', axis: { start: '09:00', end: '18:00' },
+      rows: [{ group: 'Monday', items: [{ label: 'Compatibility release slot', start: '09:30', end: '11:00' }] }] },
+  ] }
+}
 function findDshWebUrl(output) {
   return output.match(/dsh web: (http:\/\/127\.0\.0\.1:\d+(?:\/\?token=[A-Za-z0-9_-]+)?)/u)?.[1]
 }
@@ -70,6 +80,7 @@ const KEEP = process.argv.includes('--keep')
 const SMOKE = process.argv.includes('--smoke')
 const SIDECHAT = process.argv.includes('--sidechat')
 const MAP = process.argv.includes('--map')
+const COMPAT = process.argv.includes('--compat')
 const INSTALL = arg('--install') ?? 'link'
 const TARBALL = arg('--tarball')
 const TARBALL_SHA = arg('--tarball-sha256')
@@ -82,6 +93,8 @@ const log = (msg) => console.log(`· ${msg}`)
 if (!['link', 'npm', 'tarball'].includes(INSTALL)) fail(`--install 仅允许 link | npm | tarball，收到 "${INSTALL}"`)
 validateSidechatMode({ sidechat: SIDECHAT, smoke: SMOKE, install: INSTALL })
 validateMapMode({ map: MAP, smoke: SMOKE, sidechat: SIDECHAT, install: INSTALL, env: process.env, uid: process.getuid?.() })
+if (COMPAT) assert.ok(SMOKE && !MAP && !SIDECHAT && INSTALL === 'tarball' && publishedHost,
+  '--compat requires --smoke --install tarball and an exact registry host')
 if (INSTALL === 'tarball') {
   if (!TARBALL || !TARBALL_SHA) fail('tarball 模式必须提供 --tarball <绝对路径> 与 --tarball-sha256 <sha256>')
   if (!resolve(TARBALL).startsWith('/')) fail('--tarball 必须是绝对路径')
@@ -128,7 +141,7 @@ const killWeb = () => {
 // fail() 会直接退出；exit 钩子保证失败路径也只清理本脚本创建的临时环境。
 process.on('exit', () => {
   killWeb()
-  if (!KEEP) rmSync(DSH_HOME, { recursive: true, force: true })
+  if (!KEEP) rmSync(DSH_HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
 const cleanup = async () => {
@@ -146,7 +159,7 @@ const cleanup = async () => {
     finally { clearTimeout(timer) }
   }
   killWeb()
-  if (!KEEP) await rm(DSH_HOME, { recursive: true, force: true })
+  if (!KEEP) await rm(DSH_HOME, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
   else log(`保留临时环境: ${DSH_HOME}（日志: ${webLog}）`)
   if (errors.length) throw new AggregateError(errors, 'Owned smoke resources did not close normally')
 }
@@ -156,7 +169,7 @@ const logTail = async (n = 30) => {
     const content = await (await import('node:fs/promises')).readFile(webLog, 'utf8')
     const lines = content.split('\n').filter(Boolean).slice(-n)
     console.error('── dsh-web.log 尾部 ──')
-    console.error(MAP ? safeMapError(lines.join('\n') || '(空)') : lines.join('\n') || '(空)')
+    console.error(MAP || COMPAT ? safeMapError(lines.join('\n') || '(空)') : lines.join('\n') || '(空)')
   } catch { /* no log yet */ }
 }
 
@@ -186,9 +199,10 @@ try {
   if (MAP) {
     galleryConversation = await prepareMapConversation({ dshRoot: DSH_ROOT, dshHome: DSH_HOME, spec: createMapSpec(), publishedHost })
   } else if (SMOKE) {
-    galleryAssets = await startGalleryImageServer()
+    if (!COMPAT) galleryAssets = await startGalleryImageServer()
     galleryConversation = await prepareGalleryConversation({
-      dshRoot: DSH_ROOT, dshHome: DSH_HOME, spec: createGallerySpec(galleryAssets.origin), publishedHost,
+      dshRoot: DSH_ROOT, dshHome: DSH_HOME, compatibility: COMPAT, publishedHost,
+      spec: COMPAT ? compatibilitySpec() : createGallerySpec(galleryAssets.origin),
     })
     if (galleryConversation === null) {
       await galleryAssets.close()
@@ -263,16 +277,17 @@ try {
   await page.waitForTimeout(5000)
 
   // 0.1.2 起使用启动图公告的不可变组合 URL；更早的受支持宿主使用裸插件地址。
-  const boot = await page.evaluate(() => {
+  const expectedPackage = INSTALL === 'npm' ? '@changfenhuang/dsh-genui' : createRequire(import.meta.url)('../package.json').name
+  const boot = await page.evaluate(packageName => {
     const boot = window.__DSH_BOOT__
     if (boot === null || typeof boot !== 'object' || !Array.isArray(boot.entries)) return undefined
-    return { entries: boot.entries.length, clientUrl: boot.entries.find(entry => entry.id === '@changfenhuang/dsh-genui')?.url }
-  })
+    return { entries: boot.entries.length, clientUrl: boot.entries.find(entry => entry.id === packageName)?.url }
+  }, expectedPackage)
   if (boot?.entries === 0) {
     await page.screenshot({ path: join(artifactsDir, 'e2e-fail-empty-host-boot.png') })
     fail('dsh 宿主启动图为空（连内置浏览器插件都未注册）')
   }
-  const clientUrl = boot?.clientUrl ?? '/plugins/@changfenhuang/dsh-genui/client.js'
+  const clientUrl = boot?.clientUrl ?? `/plugins/${expectedPackage}/client.js`
   const clientRes = await fetch(new URL(clientUrl, readyUrl))
   if (!clientRes.ok) {
     await page.screenshot({ path: join(artifactsDir, 'e2e-fail-client404.png') })
@@ -308,7 +323,8 @@ try {
     }
     const dismissCredentialsOverlay = createDismissCredentialsOverlay(page)
     // Fresh keyless profiles follow the host's normal onboarding.
-    await page.getByRole('button', { name: '继续', exact: true }).click()
+    const continueButton = page.getByRole('button', { name: '继续', exact: true })
+    if (!COMPAT || await continueButton.isVisible()) await continueButton.click()
     await page.waitForTimeout(500)
     await dismissCredentialsOverlay()
     if (MAP) {
@@ -316,6 +332,16 @@ try {
         conversation: galleryConversation, dismiss: dismissCredentialsOverlay })
       await cleanup()
       console.log('PASS Map browser acceptance (sandboxed software GPU; synthetic local replay only)')
+      process.exit(0)
+    }
+    if (COMPAT) {
+      const root = await galleryConversation.openConversation({ page, dismissCredentialsOverlay })
+      await root.getByRole('cell', { name: 'Exact host replay rendered', exact: true }).waitFor({ state: 'visible', timeout: 15000 })
+      await root.getByText('Compatibility release slot', { exact: true }).waitFor({ state: 'visible', timeout: 15000 })
+      await galleryConversation.verifyChoose({ page, renderedRoot: root, dismissCredentialsOverlay })
+      assert.deepEqual(pageErrors, [], 'Compatibility conversation must not emit page errors')
+      await cleanup()
+      console.log(`PASS ${publishedHost.hostVersion}: installed tarball, real assistant table and schedule, exactly one action round-trip`)
       process.exit(0)
     }
     await runGalleryFixedContexts({ browser, page, readyUrl, artifactsDir, galleryConversation, galleryAssets,
@@ -441,7 +467,7 @@ try {
     await writeFile(join(out, 'map-runner-error.json'), JSON.stringify({ passed: false, error: safeMapError(e),
       browserStarted: browser !== null, sandboxRequested: true, revision: process.env.GITHUB_SHA ?? null }, null, 2) + '\n')
   }
-  console.error('✗ e2e 异常:', MAP ? safeMapError(e) : e)
+  console.error('✗ e2e 异常:', MAP || COMPAT ? safeMapError(e) : e)
   await logTail()
   try { await cleanup() } catch (error) {
     if (!MAP) throw error

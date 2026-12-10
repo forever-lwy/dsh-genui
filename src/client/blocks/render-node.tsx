@@ -32,6 +32,7 @@ import { ImageGroupNode } from './image-group.tsx'
 import { CompareNode } from './compare.tsx'
 import { ChoicesNode } from './choices.tsx'
 import { SvgNode } from './svg.tsx'
+import { VisualNode } from './visual.tsx'
 import { IconNode } from './icon.tsx'
 import { MapNode } from './map.tsx'
 import { BlocksNode } from './blocks.tsx'
@@ -41,6 +42,8 @@ import { PopoverNode } from './popover.tsx'
 import { LinkedInPostNode, XPostNode } from './social-post.tsx'
 import { DatePickerNode } from './date-picker.tsx'
 import { SegmentedControlNode } from './segmented-control.tsx'
+import { ScheduleNode } from './schedule.tsx'
+import { GanttNode } from './gantt.tsx'
 
 import { EChartNode } from '../EChartNode.tsx'
 
@@ -656,8 +659,11 @@ function renderNodeBody(
     case 'copy': return <CopyNode key={key} node={node} path={path} />
     case 'mermaid': return <MermaidNode key={key} node={node} />
     case 'svg': return <SvgNode key={key} node={node} />
+    case 'visual': return <VisualNode key={key} node={node} />
     case 'scene3d': return <Scene3DNode key={key} node={node} />
     case 'timeline': return <TimelineNode key={key} node={node} />
+    case 'schedule': return <ScheduleNode key={key} node={node} onAction={onAction} />
+    case 'gantt': return <GanttNode key={key} node={node} onAction={onAction} />
     case 'file-tree': return <FileTreeNode key={key} node={node} />
     case 'breadcrumb': return <BreadcrumbNode key={key} node={node} />
     case 'quiz': return <QuizNode key={key} node={node} onAction={onAction} />

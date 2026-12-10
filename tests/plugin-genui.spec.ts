@@ -9,7 +9,8 @@ import * as GenUI from '../src/plugin/index.ts'
 import { COMPONENT_SCHEMAS } from '../src/client/genui-runtime/schema.ts'
 
 /** Assemble the prompt with a visible Skill tool when requested. */
-async function assemble(config?: GenUI.GenuiPluginConfig, skillTool: boolean | 'scoped' | 'incompatible' = true, userSkill?: string) {
+async function assemble(config?: GenUI.GenuiPluginConfig, skillTool: boolean | 'scoped' | 'incompatible' = true, userSkill?: string,
+  toolListing: 'getAll' | 'schemas' = 'getAll') {
   const ctx = new Context()
   const scope = skillTool === 'scoped' || skillTool === 'incompatible' ? {} : undefined
   await ctx.plugin(SystemPrompt)
@@ -21,13 +22,15 @@ async function assemble(config?: GenUI.GenuiPluginConfig, skillTool: boolean | '
     }
     const loader = { name: 'skill', parameters: { type: 'object', properties: { name: { type: 'string' } } }, output: { schema: { type: 'object', properties: { content: { type: 'string' } } } } }
     const definitions = new Map<string, { name: string }>([['skill', skillTool === 'incompatible' ? { name: 'skill' } : loader]])
+    const listing = () => [...definitions.values()].map(tool => ({ name: tool.name }))
     ctx.provide('tools', {
       register: (tool: { name: string }) => {
         definitions.set(tool.name, tool)
         return () => { definitions.delete(tool.name) }
       },
       get: (name: string, viewingScope?: object) => name === 'skill' && scope && viewingScope !== scope ? undefined : definitions.get(name),
-      schemas: () => [...definitions.values()].map(tool => ({ name: tool.name })),
+      // 0.2.3-alpha.3 replaced schemas() with getAll(); the plugin must load on both sides of that release.
+      ...toolListing === 'getAll' ? { getAll: listing } : { schemas: listing },
     } as never)
   }
   await ctx.plugin(GenUI, config as never)
@@ -76,6 +79,15 @@ function emitTurnStopping(ctx: Context, session: object, steer: (message: { cont
 }
 
 describe('genui:fence section', () => {
+  it('reads scoped tools through schemas on the current RC and getAll on newer hosts', async () => {
+    for (const listing of ['schemas', 'getAll'] as const) {
+      const result = await assemble({ fenceSection: 'minimal' }, 'scoped', undefined, listing)
+      const fence = result.sections.find(section => section.name === 'genui:fence')!.text
+      expect(fence).toContain('call the skill tool')
+      expect(fence).toContain('genui_docs')
+    }
+  })
+
   it('uses the scoped Skill loader for layout and the current docs tool for fields when a user Skill shadows it', async () => {
     for (const fenceSection of ['full', 'minimal'] as const) {
       const result = await assemble({ fenceSection }, 'scoped', 'Older fields and custom layout preferences.')

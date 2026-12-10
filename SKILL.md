@@ -32,10 +32,13 @@ description: "Render interactive UI, charts, diagrams or custom drawings inline 
 ## 组件词汇（只允许这些 type）
 
 布局：`text` `row` `col` `grid` `card` `carousel` `divider` `spacer` `arrow` `hero`
-展示：`stat` `badge` `progress` `list` `table` `keyvalue` `avatar` `image` `image-group` `compare` `audio` `video` `timeline` `file-tree` `breadcrumb` `diff` `json` `code` `callout` `steps` `icon` `blocks`
+展示：`stat` `badge` `progress` `list` `table` `keyvalue` `avatar` `image` `image-group` `compare` `audio` `video` `timeline` `schedule` `gantt` `file-tree` `breadcrumb` `diff` `json` `code` `callout` `steps` `icon` `blocks`
 图表：`chart`（bars/line/donut，可多序列）`plot`（数学函数图）`echart`（ECharts 全功能图表）
 社交帖预览：`x-post`、`linkedin-post`。
 交互：`button` `input` `select` `checkbox` `radio` `switch` `slider` `textarea` `editor` `date-picker` `segmented-control` `tabs` `accordion` `copy` `link` `submit` `popover`
+<!-- genui:if html=on -->
+自定义画面：`visual`（本地 HTML/SVG 片段）。
+<!-- genui:end -->
 高级：`svg` `mermaid` `diagram` `scene3d` `quiz` `entity-card`
 
 **细节按需读取**：上面只是名单。决定要用哪些组件后，调用 `genui_docs`，`items` 填这些组件名（以及需要的主题），读到的才是字段、变体、上限和示例；同一会话里读过的不必重读，没用到的组件不要读。主题：

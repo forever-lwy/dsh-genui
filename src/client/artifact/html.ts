@@ -4,8 +4,15 @@ import { parseGenuiArtifact } from './parse.ts'
 import { collectGenuiMediaRefs, inlineStandaloneMedia, isDesktopMediaUrl } from './media.ts'
 import { analyzeGenuiPortability } from './portability.ts'
 import { GenuiExportError, type GenuiArtifactV1, type GenuiStandaloneAsset } from './types.ts'
+import { getClientConfig } from '../client-config.ts'
 import { STANDALONE_THEME_CSS } from './standalone-theme.ts'
 import type { GenuiSpec } from '../spec.ts'
+
+// Preserve the drawing permissions when a visual is opened offline.
+export function visualSettingsMeta(): string {
+  const { enabled, scripts, maxHeight } = getClientConfig().html
+  return `<meta name="genui-visual-settings" data-enabled="${enabled}" data-scripts="${scripts}" data-max-height="${maxHeight}">`
+}
 
 const bundleCache = new Map<string, Promise<Uint8Array>>()
 
@@ -105,7 +112,8 @@ export function createStandaloneHtmlDocument(
 ): string {
   const htmlArtifact = { ...artifact, spec: resolveMediaUrls(artifact.spec, baseURI) }
   const encodedArtifact = bytesToBase64(new TextEncoder().encode(JSON.stringify(htmlArtifact)))
-  const engines = artifactPortabilityAssets(artifact).map(name => {
+  const portability = analyzeGenuiPortability(artifact.spec)
+  const engines = portability.requiredAssets.map(name => {
     const bytes = bundles.get(`${name}.js`)
     if (bytes === undefined) throw new GenuiExportError('asset-fetch-failed', `${name}.js: bundle unavailable`)
     return bundleElement(name, bytes)
@@ -113,11 +121,13 @@ export function createStandaloneHtmlDocument(
   const runtime = bundles.get('standalone-runtime.js')
   if (runtime === undefined) throw new GenuiExportError('runtime-fetch-failed', 'standalone-runtime.js: bundle unavailable')
   const csp = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    + (portability.hasVisual ? '; frame-src about:' : '')
   return `<!doctype html>
 <html lang="${artifact.presentation.locale === 'zh' ? 'zh-CN' : 'en'}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  ${portability.hasVisual ? visualSettingsMeta() : ''}
   <title>${escapeHtml(artifact.spec.title ?? 'GenUI')}</title>
   <meta http-equiv="Content-Security-Policy" content="${csp}">
   <style>${STANDALONE_THEME_CSS}</style>
@@ -131,11 +141,6 @@ export function createStandaloneHtmlDocument(
   <script>${bootstrapSource()}</script>
 </body>
 </html>`
-}
-
-/** 返回 artifact 所需图形引擎名称。 */
-function artifactPortabilityAssets(artifact: GenuiArtifactV1): GenuiStandaloneAsset[] {
-  return analyzeGenuiPortability(artifact.spec).requiredAssets
 }
 
 /**

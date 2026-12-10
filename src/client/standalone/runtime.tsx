@@ -1,3 +1,4 @@
+import { setClientConfig } from '../client-config.ts'
 import { createRoot } from 'react-dom/client'
 import { GenuiBlock } from '../GenuiBlock.tsx'
 import { GenuiActionContext } from '../action-context.ts'
@@ -32,6 +33,14 @@ function readMediaOverrides(): Map<string, string> | undefined {
 
 /** 挂载独立 artifact，并返回卸载该界面的函数。 */
 function mount(root: HTMLElement, rawArtifact: unknown): () => void {
+  const drawing = root.ownerDocument.querySelector<HTMLMetaElement>('meta[name="genui-visual-settings"]')?.dataset
+  if (drawing) {
+    setClientConfig({ html: {
+      enabled: drawing.enabled === 'true',
+      scripts: drawing.scripts === 'true',
+      maxHeight: Number(drawing.maxHeight),
+    } })
+  }
   setGenuiMediaOverrides(readMediaOverrides())
   const artifact = parseGenuiArtifact(rawArtifact)
   if (artifact === null) throw new Error('invalid GenUI artifact')

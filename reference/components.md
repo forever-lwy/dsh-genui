@@ -96,6 +96,14 @@
 
 - timeline: `{"type":"timeline","items":[{"title":"...","desc":"...","time":"..."}]}`
 
+## schedule
+
+- schedule: `{"type":"schedule","title":"<title>","axis":{"start":"08:00","end":"18:00"},"rows":[{"group":"<day>","items":[{"label":"<course>","start":"09:00","end":"10:30","hint":"<room>","tone":"accent"}]}]}` — 时间块的位置和长度按实际分钟计算。默认 `view:"week"`，每组一列，适合课表；`view:"timeline"` 将时间横放，每组或单项一行，适合排期。单项可直接写进 `rows`，同组时间重叠时自动分开。所有时间用 24 小时制 `HH:mm`，项目须位于轴范围内且结束晚于开始。跨午夜的日程分到两个日期组，前一段可用 `24:00` 结束。可选 `hint` 放地点或备注，`tone` 支持 accent/success/warning/danger/muted，`color` 可覆盖配色。悬停或聚焦可看详情。配置 `action` 时，点击回传 `{type:"schedule",label,start,end,group?}`，其余点击在本地显示详情。
+
+## gantt
+
+- gantt: `{"type":"gantt","title":"<title>"?,"axis":{"start":"08:00","end":"20:00"}?,"now":"14:30"?,"nowLabel":"<now>"?,"rows":[{"label":"<task>","start":"15:00","end":"16:30","progress":60?,"hint":"<note>","color":"#fb923c"},{"group":"<phase>","items":[{"label":"<milestone>","start":"18:00","milestone":true,"tone":"success"}]}]}` — 左栏固定任务名、时间段与备注，右侧按实际起止时间绘制横条与进度填充。支持同日 `HH:mm`、多日 `YYYY-MM-DD`（含双休日底纹与起止日包含计算）、跨日 `YYYY-MM-DD HH:mm` 三种时间尺度；省略 `axis` 时按任务自动推导区间。支持 `{group,items}` 可折叠分组（默认共用根轴并展示阶段汇总跨度条，也可在分组上写 `axis:{start,end}` 与 `now`）、`milestone:true` 里程碑菱形（可省略 `end`）、`progress`（0–100）和 `now`/`nowLabel` 参考线。事件 `hint`/`tone`/`color`/`action` 同 schedule，点击带 `action` 的任务回传 `{type:"gantt",label,start,end,group?}`。
+
 ## file-tree
 
 - file-tree: `{"type":"file-tree","items":[{"name":"...","type":"file|dir","children":[...]?}]}` — 目录行可点击折叠/展开（本地，零往返）
@@ -260,6 +268,20 @@ Check CheckCircle Info InfoCircle Warning Error X Plus Minus Circle ArrowDown Ar
 ## copy
 
 - copy: `{"type":"copy","label":"<user-language action>","text":"<user-language text>","expandable":true?,"previewLines":n?}` · [docs/copy-preview.md](docs/copy-preview.md)
+
+## visual
+
+自包含的 HTML/SVG 片段，字段为 `html` 与可选的 `title`。片段最多 12,000 个字符，可使用内联 CSS、SVG 和 data: 图片。使用 `var(--foreground)`、`var(--background)` 和 `var(--primary)` 跟随主题。外部资源不可用。
+<!-- genui:if scripts=on -->
+片段可以使用内联 JavaScript 做本地交互。表单提交或向模型发送动作时，使用相邻的 GenUI 控件。
+<!-- genui:end -->
+<!-- genui:if scripts=off -->
+脚本已关闭。可用原生 details/summary 实现展开。
+<!-- genui:end -->
+
+```dsh-ui
+{"items":[{"type":"visual","title":"入场券","html":"<article><strong>B 区 6 排</strong><details><summary>入场须知</summary>请从南门入场。</details></article>"}]}
+```
 
 ## svg
 
