@@ -124,6 +124,26 @@ describe('copy preview renderer', () => {
     } finally { vi.unstubAllGlobals() }
   })
 
+  it('resets copy feedback and cancels the pending reset on unmount', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText: async () => {} } } }))
+    try {
+      const out = render(<GenuiBlock spec={specOf([copy()])} />)
+      const click = () => act(async () => { fireEvent.click(out.getByRole('button', { name: 'Copy constraints' })) })
+      await click()
+      expect(out.getByRole('status').textContent).toBe('已复制到剪贴板')
+      act(() => { vi.advanceTimersByTime(1500) })
+      expect(out.getByRole('status').textContent).toBe('')
+      await click()
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      out.unmount()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
   it('does not split Unicode code points at the preview cap', () => {
     const text = 'x'.repeat(1999) + '😀' + 'after'
     const out = render(<GenuiBlock spec={specOf([copy({ text, expandable: true })])} />)

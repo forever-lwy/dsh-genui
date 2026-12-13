@@ -75,9 +75,29 @@ describe('existing native surfaces without changing the App',() => {
   it('reports the installed host capability without breaking native projections',async () => {
     const s = makeSession('capability',{items:[{type:'text',content:'Hello'}]}),h = await host([s])
     if (hasNativeRecords) expect(h.view(s.id).type).toBe('stack')
-    else {expect(JSON.stringify(h.view(s.id))).toContain('DSH 0.2.1-rc.2');expect(h.bridge.on).not.toHaveBeenCalled()}
+    else {expect(JSON.stringify(h.view(s.id))).toContain('Check the plugin installation');expect(h.bridge.on).not.toHaveBeenCalled()}
     expect(dualNativeFence({items:[{type:'text',content:'Hello'}]})).not.toBeNull()
     await h.plugin.dispose()
+  })
+
+  nativeIt('reads and writes panel state through the split 0.3 session store',async () => {
+    const s = makeSession('split',{items:[{type:'select',id:'period',options:['A','B']}]})
+    const append = vi.fn(SessionApi.appendPluginRecord)
+    const read = vi.fn(SessionApi.pluginRecordOf)
+    vi.doMock('@deepseek-ai/dsh-session',() => ({appendPluginRecord:undefined,pluginRecordOf:undefined}))
+    vi.doMock('@deepseek-ai/dsh-session-store',() => ({appendPluginRecord:append,pluginRecordOf:read}))
+    let h: Awaited<ReturnType<typeof host>> | undefined
+    try {
+      h = await host([s])
+      await h.tap(s.id,nodeIds(h.view(s.id))[0]!,{value:'B'})
+      expect(append).toHaveBeenCalledOnce()
+      expect(JSON.stringify(h.view(s.id))).toContain('"selected":["B"]')
+      expect(read).toHaveBeenCalledWith(s.snapshotEvents().at(-1))
+    } finally {
+      await h?.plugin.dispose()
+      vi.doUnmock('@deepseek-ai/dsh-session')
+      vi.doUnmock('@deepseek-ai/dsh-session-store')
+    }
   })
 
   it('contains a native-only dependency failure and reports it explicitly',async () => {

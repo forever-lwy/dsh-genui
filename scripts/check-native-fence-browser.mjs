@@ -46,6 +46,17 @@ try {
   assert.equal(action[1], 'continue')
   assert.equal(action[2].fields.choice, 'Keep this while streaming')
   await page.screenshot({ path: resolve(out, 'native-form.png'), fullPage: true })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(() => window.fixture.set({ code: JSON.stringify({ items: [
+    { type: 'copy', text: 'Synthetic copy fixture', label: 'Copy sample' },
+  ] }) }))
+  const copy = page.getByRole('button', { name: 'Copy sample', exact: true })
+  await copy.click()
+  await page.locator('[data-genui] [role="status"]:not(:empty)').waitFor({ state: 'attached' })
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Synthetic copy fixture')
+  await copy.waitFor()
+  await copy.click()
+  await page.locator('[data-genui] [role="status"]:not(:empty)').waitFor({ state: 'attached' })
   const preserved = 'The explanation after JSON must remain visible. <script>window.tailExecuted=true</script>'
   await page.evaluate(suffix => window.fixture.set({ lang: 'dsh-ui', streaming: true,
     code: JSON.stringify({ items: [{ type: 'text', content: 'Prefix before explanation' }] }) + '\n' + suffix }), preserved)
@@ -133,7 +144,7 @@ try {
   await writeFile(resolve(out, 'results.json'), JSON.stringify({ host: '0.2.2-rc.5', passed: [
     'real host HOC dispatch', 'streaming input retention', 'session action routing', 'ordinary JSON fallback',
     'invalid fence diagnostic', 'settled panel publication', 'SVG', 'HTML iframe', 'plugin unload', 'settled tail preservation', 'image dialog and focus return', 'mobile image visibility', 'X and LinkedIn previews', 'save disabled fence mode', 'schedule and Gantt layout', 'local visual interactions',
-    'disabled drawing scripts', 'offline visual permissions', 'disabled drawings',
+    'disabled drawing scripts', 'offline visual permissions', 'disabled drawings', 'copy feedback and unmount',
   ] }, null, 2) + '\n')
-  console.log('PASS: 19 native fence and settings checks in Chromium with the published DSH rc.5 renderer')
+  console.log('PASS: 20 native fence and settings checks in Chromium with the published DSH rc.5 renderer')
 } finally { await browser?.close(); await server.close() }
