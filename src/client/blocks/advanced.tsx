@@ -270,6 +270,11 @@ function firstCopyLines(text: string, lines: number): string {
 export const CopyNode = memo(function CopyNode({ node, path }: { node: GenuiCopy; path?: string }) {
   const t = useT()
   const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const reset = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(reset)
+  }, [copied])
   const [localExpanded, setLocalExpanded] = useState(false)
   const previewState = useContext(CopyPreviewContext)
   const expanded = path === undefined || previewState === undefined ? localExpanded : previewState.expanded.has(path)
@@ -281,10 +286,7 @@ export const CopyNode = memo(function CopyNode({ node, path }: { node: GenuiCopy
         className={`${css.copyChip} ${copied ? css.copyChipDone : ''}`}
         onClick={() => {
           void writeCopyText(node.text).then((ok) => {
-            if (ok) {
-              setCopied(true)
-              setTimeout(() => setCopied(false), 1500)
-            }
+            if (ok) setCopied(true)
           })
         }}
       >
