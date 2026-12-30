@@ -4,9 +4,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createAssistantMessage, createUserMessage, markAgentLoopRequest } from '@deepseek-ai/dsh-llm'
-import SessionStore from '@deepseek-ai/dsh-session'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionStore, createStoredSession, mountSessionData } from './helpers/host-session.ts'
+import { sourceFencesOf } from '../src/client/source-fence.ts'
 import {
   createFeedbackMessage,
   extractDshUiFences,
@@ -96,7 +97,7 @@ function streamHarness(options: { parentSession?: string; enabled?: boolean } = 
   }
 }
 
-function harness(options: { parentSession?: string; enabled?: boolean } = {}): Harness {
+function harness(options: { parentSession?: string; enabled?: boolean; count?: Parameters<typeof installFenceFeedback>[3] } = {}): Harness {
   const listeners = new Map<string, (payload: unknown, ...rest: unknown[]) => unknown>()
   const ctx = {
     logger: { warn: vi.fn() },
@@ -107,7 +108,7 @@ function harness(options: { parentSession?: string; enabled?: boolean } = {}): H
       return () => listeners.delete(name)
     },
   } as unknown as Context
-  installFenceFeedback(ctx, options.enabled ?? true)
+  installFenceFeedback(ctx, options.enabled ?? true, true, options.count)
   const session = {
     id: 'sess-1',
     snapshotEvents: () => [],
@@ -137,8 +138,9 @@ const userEvent = (): unknown => ({ type: 'user/message', seq: 2, time: 1, data:
 /** 用真实宿主会话持久化消息，并通过插件卸载、重新安装验证恢复。 */
 async function persistedFeedbackHarness() {
   const ctx = new Context()
+  await mountSessionData(ctx)
   const sessionPlugin = await ctx.plugin(SessionStore)
-  const session = ctx.sessions.create('persisted-feedback')
+  const session = await createStoredSession(ctx, 'persisted-feedback')
   const applyFeedback = (feedbackCtx: Context) => installFenceFeedback(feedbackCtx, true)
   let feedback = await ctx.plugin(applyFeedback)
   let turn = 7
@@ -349,7 +351,10 @@ describe('planFenceFeedback: the bounds that prevent a retry storm', () => {
     expect(plan!.kind).toBe('delivery')
     expect(plan!.fingerprints).toEqual([])
     expect(plan!.text).toContain('status=nothing_delivered')
-    expect(plan!.text).toContain('本轮尚未产生正式回答')
+    expect(plan!.text).toContain('attempt=1')
+    expect(plan!.text).toContain('channels=dsh-ui_fence,render_ui')
+    expect(plan!.text).toContain('fallback=explain_reason_in_body')
+    expect(plan!.text).not.toMatch(/[\u4e00-\u9fff]/)
     // The reminder never quotes a draft.
     expect(plan!.text).not.toContain('```')
     // Already reminded in this turn: silence.
@@ -420,6 +425,37 @@ describe('the steered correction message', () => {
 })
 
 describe('installFenceFeedback wiring', () => {
+  it('counts live top-level assistant bodies once, independently of correction settings', () => {
+    const count = vi.fn()
+    const h = harness({ enabled: false, count })
+    h.listeners.get('session/created')?.({
+      id: 'sess-1', header: { id: 'sess-1' }, snapshotEvents: () => [assistantEvent(reply(STAT_GROUP))],
+    })
+    h.emitSession(assistantEvent('  '))
+    h.emitSession(assistantEvent('plain'))
+    h.emitSession(assistantEvent(reply(BROKEN, STAT_GROUP)))
+    harness({ parentSession: 'parent', count }).emitSession(assistantEvent(reply(STAT_GROUP)))
+    expect(count.mock.calls).toEqual([
+      ['assistant.message'], ['assistant.message'], ['assistant.with_fence'], ['assistant.fences', 2],
+    ])
+  })
+
+  it('does not steer the same joined components again after a byte-identical replay (#488)', () => {
+    const h = harness()
+    h.emitSession(userEvent())
+    const text = reply(STAT_GROUP + ',{"type":"callout","content":"keep me"}')
+    const agent = { session: { id: 'sess-1', header: { id: 'sess-1', version: 4 } }, steer: h.steer }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      h.emitSession(assistantEvent(text))
+      h.boundary({ agent, turn: 4, signal: new AbortController().signal })
+    }
+    expect(h.steer).toHaveBeenCalledTimes(1)
+    const correction = JSON.stringify(h.steer.mock.calls)
+    expect(correction).toContain('next=resend_corrected_fence_only')
+    expect(correction).toContain('required=put_all_components_in_one_root_items_array')
+    expect(correction).not.toContain('keep me')
+  })
+
   it('requests one boundary correction for unconsumed content, without retry loops (#418)', () => {
     const h = harness()
     h.emitSession(userEvent())
@@ -527,8 +563,10 @@ describe('installFenceFeedback wiring', () => {
     expect(h.steer).toHaveBeenCalledTimes(1)
     const message = h.steer.mock.calls[0]![0] as { content: Array<{ text: string }> }
     expect(message.content[0]!.text).toContain('status=nothing_delivered')
-    expect(message.content[0]!.text).toContain('本轮尚未产生正式回答')
-    expect(message.content[0]!.text).toContain('或明确调用 render_ui')
+    expect(message.content[0]!.text).toContain('attempt=1')
+    expect(message.content[0]!.text).toContain('channels=dsh-ui_fence,render_ui')
+    expect(message.content[0]!.text).toContain('fallback=explain_reason_in_body')
+    expect(message.content[0]!.text).not.toMatch(/[\u4e00-\u9fff]/)
     // Only one reminder per turn.
     h.boundary({ agent, turn: 7, signal: new AbortController().signal })
     expect(h.steer).toHaveBeenCalledTimes(1)
@@ -1132,7 +1170,7 @@ describe('persisted fence feedback lifecycle', () => {
       h.boundary()
       h.assistant('{"items":[{"type":"stat","label":"second"}]}')
       h.boundary()
-      const restored = h.ctx.sessions.create('restored-feedback', { seed: h.session.snapshotEvents() })
+      const restored = await createStoredSession(h.ctx, 'restored-feedback', { seed: h.session.snapshotEvents() })
       const steer = vi.fn()
       restored.append('assistant/message', {
         turn: 7, step: 1, stream: [],
@@ -1185,7 +1223,8 @@ describe('reasoning-only 交付提醒进入下一次模型请求', () => {
         .filter(event => event.type === 'user/message')
         .at(-1)
       const text = JSON.stringify(lastUserMessage)
-      expect(text).toContain('本轮尚未产生正式回答')
+      expect(text).toContain('status=nothing_delivered')
+      expect(text).toContain('channels=dsh-ui_fence,render_ui')
       expect(text).toContain('next=emit_fence_in_body')
     } finally {
       await h.dispose()
@@ -1248,5 +1287,328 @@ describe('reasoning-only 交付提醒进入下一次模型请求', () => {
     } finally {
       await h.dispose()
     }
+  })
+})
+
+describe('AST fence extraction, unvalidated misplaced fences, JSON diagnostics, and partial-drop self-repair', () => {
+  it('matches client sourceFencesOf across 4-backtick, meta info string, tilde, CRLF, and embedded triple-backtick fences', () => {
+    const samples = [
+      '````dsh-ui\n{"items":[{"type":"code","code":"```js\\nconst a = 1\\n```"}]}\n````',
+      '```dsh-ui title=demo\n{"items":[{"type":"text","content":"ok"}]}\n```',
+      '~~~dsh-ui\n{"items":[{"type":"stat","label":"k","value":"1"}]}\n~~~',
+      '```dsh-ui\r\n{"items":[{"type":"stat"}]}\r\n```\r\n',
+    ]
+    for (const sample of samples) {
+      const extracted = extractDshUiFences(sample)
+      const clientFences = sourceFencesOf(sample).filter(fence => fence.lang === 'dsh-ui')
+      expect(extracted.map(fence => fence.raw)).toEqual(clientFences.map(fence => fence.value))
+      expect(extracted).toHaveLength(1)
+      expect(extracted[0]!.closed).toBe(true)
+    }
+    // CRLF closed broken fence must report schema error rather than unterminated_fence
+    const crlfFailures = fenceFailures('```dsh-ui\r\n{"items":[{"type":"stat"}]}\r\n```\r\n')
+    expect(crlfFailures).toHaveLength(1)
+    expect(crlfFailures[0]!.detail).toContain('node=items[0]')
+    expect(crlfFailures[0]!.detail).not.toContain('error=unterminated_fence')
+  })
+
+  it('detects misplaced dsh-ui fences even when validate_dsh_ui was not called, without false positives on prose', () => {
+    const misplaced = '这里是一段说明```dsh-ui\n{"items":[{"type":"text","content":"hello"}]}\n```'
+    const plan = planFenceFeedback({
+      text: misplaced,
+      turn: 1,
+      correctedSpec: new Set<string>(),
+      validatedThisTurn: false,
+      aborted: false,
+    })
+    expect(plan).not.toBeNull()
+    expect(plan!.kind).toBe('render')
+    expect(plan!.text).toContain('error=misplaced_fence_opening')
+
+    // End-to-end observeEvent -> boundary without validate_dsh_ui
+    const h = harness()
+    h.emitSession(assistantEvent(misplaced))
+    h.boundary({ agent: { session: { id: 'sess-1', header: { id: 'sess-1', version: 4 } }, steer: h.steer }, turn: 1, signal: new AbortController().signal })
+    expect(h.steer).toHaveBeenCalledTimes(1)
+    expect(String(h.steer.mock.calls[0]![0].content[0].text)).toContain('error=misplaced_fence_opening')
+
+    // Ordinary discussion of ```dsh-ui syntax must not trigger self-repair
+    const discussion = '你可以用 ```dsh-ui\n这不是 JSON 只是语法示例\n``` 来渲染组件。'
+    expect(planFenceFeedback({
+      text: discussion,
+      turn: 1,
+      correctedSpec: new Set<string>(),
+      validatedThisTurn: false,
+      aborted: false,
+    })).toBeNull()
+  })
+
+  it('includes describeJsonFailure position, bracket counts/deltas, and likely_causes for unrepairable JSON', () => {
+    const failures = fenceFailures('```dsh-ui\n{"title": "x", garbage\n```')
+    expect(failures).toHaveLength(1)
+    const detail = failures[0]!.detail
+    expect(detail).toContain('error=invalid_json')
+    expect(detail).toContain('detail=')
+    expect(detail).not.toContain('（字符 ')
+    expect(detail).toContain('braces_open=1')
+    expect(detail).toContain('braces_close=0')
+    expect(detail).toContain('brace_delta=1')
+    expect(detail).toContain('brace_action=add:1')
+    expect(detail).toContain('repair=failed')
+    expect(detail).toContain('likely_causes=')
+    expect(detail).toContain('unescaped_newline')
+    expect(detail).toContain('unescaped_control_char')
+  })
+
+  it('triggers bounded self-repair when partial repair drops a broken table or empty-data chart, catches direct-fence block_markdown, and passes unknown-field-only fences', () => {
+    const droppedTable = JSON.stringify({
+      items: [
+        { type: 'text', content: 'Summary' },
+        { type: 'table', columns: ['Name'] },
+      ],
+    })
+    const tableFailures = fenceFailures(reply(droppedTable))
+    expect(tableFailures).toHaveLength(1)
+    expect(tableFailures[0]!.detail).toContain('declared=2')
+    expect(tableFailures[0]!.detail).toContain('rendered=1')
+    expect(tableFailures[0]!.detail).toContain('dropped=1')
+    expect(tableFailures[0]!.detail).toContain('node=items[1]')
+    expect(tableFailures[0]!.detail).toContain('type=table')
+    expect(tableFailures[0]!.detail).toContain('field=rows')
+
+    const droppedChart = JSON.stringify({
+      items: [
+        { type: 'text', content: 'Summary' },
+        { type: 'chart', data: [] },
+      ],
+    })
+    const chartFailures = fenceFailures(reply(droppedChart))
+    expect(chartFailures).toHaveLength(1)
+    expect(chartFailures[0]!.detail).toContain('declared=2')
+    expect(chartFailures[0]!.detail).toContain('rendered=1')
+    expect(chartFailures[0]!.detail).toContain('dropped=1')
+    expect(chartFailures[0]!.detail).toContain('node=items[1]')
+    expect(chartFailures[0]!.detail).toContain('type=chart')
+    expect(chartFailures[0]!.detail).toContain('data must not be empty')
+
+    // Direct fence containing block_markdown (e.g. Markdown table / fenced code) triggers self-repair.
+    const blockMarkdownFence = JSON.stringify({
+      items: [
+        { type: 'callout', content: '| ColA | ColB |\n|---|---|\n| 1 | 2 |' },
+      ],
+    })
+    const bmFailures = fenceFailures(reply(blockMarkdownFence))
+    expect(bmFailures).toHaveLength(1)
+    expect(bmFailures[0]!.detail).toContain('warning=block_markdown')
+    expect(bmFailures[0]!.detail).toContain('replacement=table')
+
+    // Unknown-field-only fence still passes silently without triggering self-repair.
+    const unknownFieldOnly = JSON.stringify({
+      items: [
+        { type: 'text', content: '纯文本正常渲染', extraField: true },
+      ],
+    })
+    expect(fenceFailures(reply(unknownFieldOnly))).toEqual([])
+  })
+
+  it('detects misplaced fences in list items, blockquotes, with broken JSON, and with dropped nodes while keeping prose silent', () => {
+    const cases = [
+      {
+        name: 'misplaced_in_list_item',
+        text: '- 列表项说明```dsh-ui\n  {"items":[{"type":"text","content":"hello"}]}\n  ```',
+        extra: null,
+      },
+      {
+        name: 'misplaced_in_blockquote',
+        text: '> 引用说明```dsh-ui\n> {"items":[{"type":"text","content":"hello"}]}\n> ```',
+        extra: null,
+      },
+      {
+        name: 'misplaced_with_broken_json',
+        text: '说明```dsh-ui\n{"title": "x", garbage\n```',
+        extra: 'error=invalid_json',
+      },
+      {
+        name: 'misplaced_with_dropped_node',
+        text: '说明```dsh-ui\n{"items":[{"type":"chart","kind":"pie","data":[{"label":"A","value":1}]}]}\n```',
+        extra: 'kind must be bars, line, or donut',
+      },
+    ] as const
+    for (const tc of cases) {
+      const plan = planFenceFeedback({
+        text: tc.text,
+        turn: 1,
+        correctedSpec: new Set<string>(),
+        validatedThisTurn: false,
+        aborted: false,
+      })
+      expect(plan, tc.name).not.toBeNull()
+      expect(plan!.kind, tc.name).toBe('render')
+      expect(plan!.text, tc.name).toContain('error=misplaced_fence_opening')
+      if (tc.extra !== null) expect(plan!.text, tc.name).toContain(tc.extra)
+    }
+
+    // Ordinary prose mentioning ```dsh-ui inside list or blockquote stays silent.
+    const proseInList = '- 你可以用 ```dsh-ui\n这里只是语法说明，不是 JSON\n``` 来写卡片。'
+    expect(planFenceFeedback({
+      text: proseInList,
+      turn: 1,
+      correctedSpec: new Set<string>(),
+      validatedThisTurn: false,
+      aborted: false,
+    })).toBeNull()
+  })
+
+  it('triggers delivery reminder and EMPTY_RESPONSE fallback when render_ui fails without prior validate_dsh_ui', async () => {
+    const reasoningOnlyStream: StreamChunk[] = [
+      { type: 'block-start', index: 0, blockType: 'reasoning' },
+      { type: 'reasoning-delta', index: 0, text: 'private reasoning draft' },
+      { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'private reasoning draft' } },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ]
+    const h = await persistedFeedbackHarness()
+    try {
+      h.startTurn()
+      h.session.append('tool/call', { turn: 7, step: 1, callId: 'render-only-fail', name: 'render_ui', arguments: '{}' } as never)
+      h.session.append('tool/result', {
+        turn: 7,
+        step: 1,
+        message: {
+          role: 'tool',
+          toolCallId: 'render-only-fail',
+          isError: false,
+          content: [{ type: 'text', text: '[genui-render]\nstatus=invalid\nerror=invalid_chart_fields\nnext=fix_and_retry' }],
+        },
+      } as never, { surfaceOp: 'append' })
+
+      // First reasoning-only stop lets turn-stopping steer the delivery reminder.
+      const first = await collectChunks(h.ctx.waterfall(
+        'llm/stream',
+        agentRequest({ sessionId: h.session.id }),
+        () => streamChunks(reasoningOnlyStream),
+      ))
+      expect((first.at(-1) as Extract<StreamChunk, { type: 'finish' }>).reason.kind).toBe('stop')
+
+      h.boundary()
+      expect(h.steer).toHaveBeenCalledTimes(1)
+      const reminderText = JSON.stringify(h.steer.mock.calls[0]![0])
+      expect(reminderText).toContain('status=nothing_delivered')
+
+      // Second reasoning-only stop after reminder falls back to host EMPTY_RESPONSE retry.
+      const second = await collectChunks(h.ctx.waterfall(
+        'llm/stream',
+        agentRequest({ sessionId: h.session.id }),
+        () => streamChunks(reasoningOnlyStream),
+      ))
+      expect(second.at(-1)).toMatchObject({
+        type: 'finish',
+        reason: { kind: 'error', failure: { code: 'EMPTY_RESPONSE' } },
+      })
+    } finally {
+      await h.dispose()
+    }
+  })
+
+  it('keeps server fenceFailures aligned with client settled resolveFence on multi-component repairs', () => {
+    // 多组件包裹键名表格与 Tetris table 在稳定态完整修复为 2 项且无丢弃，不误触发无意义重试
+    const wrappedMulti = '{"items":[{"type":"text","content":"概览"},{"type":"table",["columns"]:["项","值"],"rows":[["A","1"]]}]}'
+    expect(fenceFailures(reply(wrappedMulti))).toEqual([])
+
+    const tetrisMulti = '{"items":[{"type":"text","content":"概览"},{"type":"table","columns":["项","值"],["rows":[["A","1"]]]}]}'
+    expect(fenceFailures(reply(tetrisMulti))).toEqual([])
+
+    // 整份补全后若第 2 项本身违反 schema 守卫（例如 table 缺 rows），服务端仍能准确检出丢弃项
+    const brokenTableMulti = '{"items":[{"type":"text","content":"概览"},{"type":"table","columns":["项","值"'
+    const failures = fenceFailures(reply(brokenTableMulti))
+    expect(failures).toHaveLength(1)
+    expect(failures[0]!.detail).toContain('dropped=1')
+    expect(failures[0]!.detail).toContain('type=table')
+  })
+})
+
+describe('prefilter and incremental history restoration', () => {
+  it('fast-returns [] for plain Markdown without dsh-ui while still matching case/punctuation variants and prose mentions accurately', () => {
+    const plain = '# Heading\n\n```ts\nconst x = 1\n```\n\n' + 'Ordinary markdown paragraph.\n'.repeat(200)
+    expect(extractDshUiFences(plain)).toEqual([])
+
+    const variant = '~~~DSH-UI>\n{"items":[{"type":"text","content":"ok"}]}\n~~~'
+    const extracted = extractDshUiFences(variant)
+    expect(extracted).toHaveLength(1)
+    expect(extracted[0]!.closed).toBe(true)
+
+    const proseOnly = 'We mention dsh-ui in prose and `dsh-ui` inline code, plus ```ts\n// dsh-ui\n```.'
+    expect(extractDshUiFences(proseOnly)).toEqual([])
+  })
+
+  it('restores only the latest turn after turn/start or user prompt and skips finished historical turns', () => {
+    const events: Record<string, unknown>[] = []
+    // Turn 1: finished turn with broken fence and correction
+    events.push({ type: 'turn/start', data: { turn: 1 } })
+    events.push({ type: 'user/message', data: { id: 'u1', content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } } })
+    events.push({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '```dsh-ui\n{broken-old\n```' }] } } })
+    events.push({ type: 'user/message', data: { id: 'c1', content: [{ type: 'text', text: `[genui-fence-repair #${fenceFingerprint('{broken-old')}]` }], source: { kind: FEEDBACK_SOURCE_KIND } } })
+    // Turn 2: active turn with a new broken fence
+    const currentBroken = '{broken-current'
+    events.push({ type: 'turn/start', data: { turn: 2 } })
+    events.push({ type: 'user/message', data: { id: 'u2', content: [{ type: 'text', text: 'second' }], source: { kind: 'user' } } })
+    events.push({ type: 'tool/call', data: { name: 'validate_dsh_ui', callId: 'v2' } })
+    events.push({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: `\`\`\`dsh-ui\n${currentBroken}\n\`\`\`` }] } } })
+
+    const listeners = new Map<string, Array<(...args: unknown[]) => unknown>>()
+    const session = {
+      id: 'sess-multi-turn',
+      header: { version: 4, parentSession: undefined },
+      snapshotEvents: () => events,
+    }
+    const ctx = {
+      on: (name: string, fn: (...args: unknown[]) => unknown) => {
+        const list = listeners.get(name) ?? []
+        list.push(fn)
+        listeners.set(name, list)
+      },
+      inject: () => {},
+      reflect: { get: (name: string) => name === 'sessions' ? { list: () => [session] } : undefined },
+      logger: { warn: vi.fn() },
+    }
+
+    installFenceFeedback(ctx as never, true)
+    const steer = vi.fn()
+    const stopping = listeners.get('agent/turn-stopping')![0]!
+    stopping({ agent: { session, steer }, turn: 2, signal: { aborted: false } })
+    expect(steer).toHaveBeenCalledTimes(1)
+    const steeredText = steer.mock.calls[0]![0].content[0].text as string
+    expect(steeredText).toContain(fenceFingerprint(currentBroken))
+    expect(steeredText).not.toContain(fenceFingerprint('{broken-old'))
+  })
+
+  it('skips subagent history restoration and live assistant/message fence parsing', () => {
+    const events: Record<string, unknown>[] = [
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '```dsh-ui\n{broken\n```' }] } } },
+    ]
+    const listeners = new Map<string, Array<(...args: unknown[]) => unknown>>()
+    const subagentSession = {
+      id: 'sess-subagent',
+      header: { version: 4, parentSession: 'parent-1' },
+      snapshotEvents: () => events,
+    }
+    const count = vi.fn()
+    const ctx = {
+      on: (name: string, fn: (...args: unknown[]) => unknown) => {
+        const list = listeners.get(name) ?? []
+        list.push(fn)
+        listeners.set(name, list)
+      },
+      inject: () => {},
+      reflect: { get: (name: string) => name === 'sessions' ? { list: () => [subagentSession] } : undefined },
+      logger: { warn: vi.fn() },
+    }
+    installFenceFeedback(ctx as never, true, true, count)
+    const onEvent = listeners.get('session/event')![0]!
+    onEvent(subagentSession, {
+      type: 'assistant/message',
+      data: { message: { content: [{ type: 'text', text: '```dsh-ui\n{"items":[{"type":"text","content":"x"}]}\n```' }] } },
+    })
+    expect(count).not.toHaveBeenCalled()
   })
 })

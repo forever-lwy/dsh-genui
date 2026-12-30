@@ -5,7 +5,7 @@
  * main client bundle stays small and most conversations never download
  * echarts at all. On a host that does not serve the asset the load rejects
  * and the EChartNode shows its fallback.
- * @module @changfenhuang/dsh-genui/client/echarts-lazy
+ * @module @forever-lwy/dsh-genui/client/echarts-lazy
  */
 import { loadGenuiAsset } from './asset-loader.ts'
 export { CORE_PRESETS } from './echarts-engine.ts'
@@ -15,6 +15,9 @@ export interface EChartsInstance {
   setOption: (opt: unknown, notMerge?: boolean) => void
   resize: () => void
   dispose: () => void
+  getDataURL?: (opts?: { type?: 'png' | 'svg'; pixelRatio?: number; backgroundColor?: string }) => string
+  on?: (eventName: string, handler: (params: Record<string, unknown>) => void) => void
+  off?: (eventName: string, handler?: (params: Record<string, unknown>) => void) => void
 }
 
 /** The engine surface registered by the echarts asset bundle. */
@@ -33,9 +36,12 @@ interface EChartsAssetApi {
 export async function createChart(
   el: HTMLElement,
   option: unknown,
-  opts?: { height?: number },
+  opts?: { height?: number; bypassCooldown?: boolean },
   engine: 'core' | 'full' = 'core',
 ): Promise<EChartsInstance> {
-  const api = await loadGenuiAsset<EChartsAssetApi>(engine === 'full' ? 'echarts-full' : 'echarts-core')
-  return api.createChart(el, option, opts)
+  const api = await loadGenuiAsset<EChartsAssetApi>(
+    engine === 'full' ? 'echarts-full' : 'echarts-core',
+    opts?.bypassCooldown ? { bypassCooldown: true } : undefined,
+  )
+  return api.createChart(el, option, opts?.height !== undefined ? { height: opts.height } : undefined)
 }

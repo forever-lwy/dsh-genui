@@ -1,4 +1,5 @@
 /** 显式侧聊接入，不伪装成主会话消息行。 */
+import { trackSend } from './usage.ts'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { GenuiActionContext } from './action-context.ts'
@@ -6,7 +7,7 @@ import { ExportableGenuiBlock } from './artifact/ExportableGenuiBlock.tsx'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
 import { codeBlockSurfaces } from './code-surfaces.ts'
 import { resolveGenuiSpec } from './fence-render.tsx'
-import { fenceStateKey, loadBlockState, saveBlockState, type BlockInteractionState } from './interaction-store.ts'
+import { clearBlockState, fenceStateKey, fingerprint, isEmptyBlockState, loadBlockState, saveBlockState, type BlockInteractionState } from './interaction-store.ts'
 import { sourceFencesOf } from './source-fence.ts'
 
 /** Provider 声明的 sidechat 内容及其稳定身份和专属交互路由。 */
@@ -43,21 +44,38 @@ function CommittedFence({ children, onCommit }: { children: ReactNode; onCommit:
 
 /** Flush before replacing a root, while its immutable storage key still owns it. */
 function surfaceState(stateKey: string) {
+  const initial = loadBlockState(stateKey)
+  let hasPersisted = initial !== null
   let latest: BlockInteractionState | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let active = true
+  const persist = (state: BlockInteractionState): void => {
+    if (isEmptyBlockState(state)) {
+      if (hasPersisted) {
+        clearBlockState(stateKey)
+        hasPersisted = false
+      }
+      return
+    }
+    saveBlockState(stateKey, state)
+    hasPersisted = true
+  }
   return {
-    initial: loadBlockState(stateKey),
+    initial,
     capture(state: BlockInteractionState): void {
       if (!active) return
       latest = state
       if (timer !== undefined) clearTimeout(timer)
-      timer = setTimeout(() => saveBlockState(stateKey, state), 300)
+      if (isEmptyBlockState(state) && !hasPersisted) return
+      timer = setTimeout(() => {
+        timer = undefined
+        persist(state)
+      }, 300)
     },
     dispose(): void {
       active = false
       if (timer !== undefined) clearTimeout(timer)
-      if (latest !== undefined) saveBlockState(stateKey, latest)
+      if (latest !== undefined) persist(latest)
     },
   }
 }
@@ -86,7 +104,7 @@ export function mountSidechatSurface(surface: SidechatSurface): () => void {
   sidechatSurfaceOwners.set(surface.root, owner)
   surface.root.setAttribute(SIDECHAT_ROOT, '')
   let active = true
-  let queued = false
+  let frame: number | null = null
   const mounts = new Map<HTMLElement, { container: HTMLElement; root: Root; display: string; index: number; state: ReturnType<typeof surfaceState>; content: HTMLElement | null; committed: boolean; wiped: boolean }>()
 
   const drop = (block: HTMLElement): void => {
@@ -110,14 +128,20 @@ export function mountSidechatSurface(surface: SidechatSurface): () => void {
   }
 
   const scan = (): void => {
-    queued = false
+    frame = null
     if (!active) return
     if (!validSurface(surface)) {
       for (const block of mounts.keys()) drop(block)
       return
     }
     const all = codeBlockSurfaces(surface.root).filter(block => block.closest(`[${MOUNT}]`) === null)
-    const blocks = all.filter(block => !all.some(other => other !== block && other.contains(block)))
+    const surfaces = new Set(all)
+    const blocks = all.filter(block => {
+      for (let parent = block.parentElement; parent !== null && parent !== surface.root; parent = parent.parentElement) {
+        if (surfaces.has(parent)) return false
+      }
+      return true
+    })
     if (blocks.length !== fences.length) {
       for (const block of mounts.keys()) drop(block)
       return
@@ -144,7 +168,7 @@ export function mountSidechatSurface(surface: SidechatSurface): () => void {
       if (spec === null || spec.panel === true) continue
       // Match the existing bounded interaction store, without persisting raw
       // specs (which can contain password defaults) as storage keys.
-      const stateKey = fenceStateKey(surface.threadId, id, fence.value)
+      const stateKey = fenceStateKey(surface.threadId, id, fence.value, spec.stateId)
       const state = surfaceState(stateKey)
       const container = document.createElement('div')
       container.setAttribute(MOUNT, '')
@@ -164,13 +188,13 @@ export function mountSidechatSurface(surface: SidechatSurface): () => void {
           }}>
           <GenuiActionContext.Provider value={(action, payload) => {
             if (!active || surface.root.getAttribute('data-genui-surface') !== surface.source
-              || mounts.get(block)?.root !== ownedRoot || !surface.root.contains(block)) return
-            void surface.sendPrompt(`[genui-action] ${action} ${JSON.stringify(payload)}`).catch(() => {
-              // 传输错误由 provider 处理，动作不会发送到主会话。
-            })
+              || mounts.get(block)?.root !== ownedRoot || !surface.root.contains(block)) {
+              return Promise.resolve({ status: 'unavailable' as const })
+            }
+            return trackSend('sidechat', () => surface.sendPrompt(`[genui-action] ${action} ${JSON.stringify(payload)}`), payload.type === 'submit')
           }}>
-            <ErrorBoundary key={stateKey} label="sidechat dsh-ui fence">
-              <ExportableGenuiBlock spec={spec} stateKey={stateKey}
+            <ErrorBoundary key={stateKey} resetKey={`${stateKey}:${fingerprint(JSON.stringify(spec))}`} label="sidechat dsh-ui fence">
+              <ExportableGenuiBlock usageSurface="sidechat" spec={spec} stateKey={stateKey}
                 {...(state.initial === null ? {} : { initialState: state.initial })}
                 onStateChange={state.capture} animateEntrance={false} />
             </ErrorBoundary>
@@ -187,9 +211,8 @@ export function mountSidechatSurface(surface: SidechatSurface): () => void {
     }
   }
   const schedule = (): void => {
-    if (!active || queued) return
-    queued = true
-    queueMicrotask(scan)
+    if (!active || frame !== null) return
+    frame = requestAnimationFrame(scan)
   }
   const observer = new MutationObserver(records => {
     // React still owns its boundary when the host replaces our container's
@@ -223,6 +246,10 @@ export function mountSidechatSurface(surface: SidechatSurface): () => void {
   return () => {
     active = false
     observer.disconnect()
+    if (frame !== null) {
+      cancelAnimationFrame(frame)
+      frame = null
+    }
     for (const block of mounts.keys()) drop(block)
     if (sidechatSurfaceOwners.get(surface.root) === owner) {
       if (surface.root.hasAttribute('data-genui-surface') || !surface.root.isConnected) {

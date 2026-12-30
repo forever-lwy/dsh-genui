@@ -25,6 +25,8 @@ export interface SafeMathOptions {
 export interface SafeMathProgram {
   /** 计算编译后的表达式；plot 模式使用传入的 x 作为采样值。 */
   evaluate: (x: number) => number
+  /** 使用运行时变量映射求值，避免因输入变更反复重新编译表达式。 */
+  evaluateWithVars: (vars: Readonly<Record<string, number>>, x?: number) => number
   /** 表达式引用的已声明字段名称；strict 模式下同名字段可以覆盖内置常量。 */
   variables: string[]
 }
@@ -64,6 +66,8 @@ class ParseError extends Error {
   }
 }
 
+type MathEvalNode = number | ((x: number, runtimeVars?: Readonly<Record<string, number>>) => number)
+
 class SafeMathParser {
   private i = 0
   private depth = 0
@@ -79,15 +83,20 @@ class SafeMathParser {
     const node = this.parseExpr()
     this.skipWs()
     if (this.i < this.src.length) throw new ParseError('unexpected trailing input', this.i)
-    return { evaluate: this.evalNode(node), variables: [...this.variables] }
+    const evalFn = this.evalNode(node)
+    return {
+      evaluate: (x: number) => evalFn(x),
+      evaluateWithVars: (runtimeVars: Readonly<Record<string, number>>, x = 0) => evalFn(x, runtimeVars),
+      variables: [...this.variables],
+    }
   }
 
-  private evalNode(node: number | ((x: number) => number)): (x: number) => number {
+  private evalNode(node: MathEvalNode): (x: number, runtimeVars?: Readonly<Record<string, number>>) => number {
     if (typeof node === 'number') return () => node
     return node
   }
 
-  private parseExpr(): number | ((x: number) => number) {
+  private parseExpr(): MathEvalNode {
     let left = this.parseTerm()
     for (;;) {
       this.skipWs()
@@ -98,13 +107,13 @@ class SafeMathParser {
         const op = c
         const prev = left
         left = op === '+'
-          ? (x) => this.asNum(prev, x) + this.asNum(right, x)
-          : (x) => this.asNum(prev, x) - this.asNum(right, x)
+          ? (x, rv) => this.asNum(prev, x, rv) + this.asNum(right, x, rv)
+          : (x, rv) => this.asNum(prev, x, rv) - this.asNum(right, x, rv)
       } else return left
     }
   }
 
-  private parseTerm(): number | ((x: number) => number) {
+  private parseTerm(): MathEvalNode {
     let left = this.parseUnary()
     for (;;) {
       this.skipWs()
@@ -115,38 +124,38 @@ class SafeMathParser {
         const op = c
         const prev = left
         left = op === '*'
-          ? (x) => this.asNum(prev, x) * this.asNum(right, x)
+          ? (x, rv) => this.asNum(prev, x, rv) * this.asNum(right, x, rv)
           : op === '/'
-            ? (x) => this.asNum(prev, x) / this.asNum(right, x)
-            : (x) => this.asNum(prev, x) % this.asNum(right, x)
+            ? (x, rv) => this.asNum(prev, x, rv) / this.asNum(right, x, rv)
+            : (x, rv) => this.asNum(prev, x, rv) % this.asNum(right, x, rv)
       } else return left
     }
   }
 
-  private parseUnary(): number | ((x: number) => number) {
+  private parseUnary(): MathEvalNode {
     this.skipWs()
     const c = this.char()
     if (c === '-' || c === '+') {
       this.i++
       const operand = this.withDepth(() => this.parseUnary())
-      return c === '-' ? (x) => -this.asNum(operand, x) : (x) => this.asNum(operand, x)
+      return c === '-' ? (x, rv) => -this.asNum(operand, x, rv) : (x, rv) => this.asNum(operand, x, rv)
     }
     return this.parsePower()
   }
 
-  private parsePower(): number | ((x: number) => number) {
+  private parsePower(): MathEvalNode {
     const base = this.parseAtom()
     this.skipWs()
     if (this.peek() === '^') {
       this.i++
       const exp = this.withDepth(() => this.parsePower())
       const prev = base
-      return (x) => Math.pow(this.asNum(prev, x), this.asNum(exp, x))
+      return (x, rv) => Math.pow(this.asNum(prev, x, rv), this.asNum(exp, x, rv))
     }
     return base
   }
 
-  private parseAtom(): number | ((x: number) => number) {
+  private parseAtom(): MathEvalNode {
     this.skipWs()
     const c = this.char()
     if (c === '(') {
@@ -199,7 +208,7 @@ class SafeMathParser {
     return value
   }
 
-  private parseIdent(): number | ((x: number) => number) {
+  private parseIdent(): MathEvalNode {
     const start = this.i
     while (this.i < this.src.length && this.isIdentChar(this.src[this.i]!)) this.i++
     const name = this.src.slice(start, this.i)
@@ -209,7 +218,7 @@ class SafeMathParser {
       if (!Object.hasOwn(FUNCTIONS, name)) throw new ParseError(`unknown function '${name}'`, start)
       const fn = FUNCTIONS[name]!
       this.i++
-      const args: Array<number | ((x: number) => number)> = []
+      const args: MathEvalNode[] = []
       this.skipWs()
       if (this.peek() === ')') {
         this.i++
@@ -223,13 +232,13 @@ class SafeMathParser {
           throw new ParseError('expected , or ) in call', this.i)
         }
       }
-      return (x) => fn(...args.map(a => this.asNum(a, x)))
+      return (x, rv) => fn(...args.map(a => this.asNum(a, x, rv)))
     }
     // 使用自有属性检查，避免 `constructor` 和 `toString` 等原型名称被当作字段。
     if (!this.allowImplicitVariables && Object.hasOwn(this.vars, name)) {
       this.variables.add(name)
       const captured = this.vars[name]!
-      return () => captured
+      return (_x, rv) => (rv !== undefined && Object.hasOwn(rv, name) ? rv[name]! : captured)
     }
     if (Object.hasOwn(CONSTANTS, name) && this.allowImplicitVariables) return CONSTANTS[name]!
     if (this.allowImplicitVariables && name === 'x') {
@@ -238,22 +247,22 @@ class SafeMathParser {
     }
     if (Object.hasOwn(this.vars, name)) {
       this.variables.add(name)
-      // 声明参数使用编译时的值；更新参数时会以新值重新编译。
+      // 声明参数默认使用编译时的值；传入 runtimeVars 时可直接按新值求值。
       const captured = this.vars[name]!
-      return () => captured
+      return (_x, rv) => (rv !== undefined && Object.hasOwn(rv, name) ? rv[name]! : captured)
     }
     // plot 中未声明的单个小写字母参数默认取 1；该规则不接受全局对象名称。
     if (Object.hasOwn(CONSTANTS, name)) return CONSTANTS[name]!
     if (this.allowImplicitVariables && /^[a-z]$/.test(name)) return () => 1
     if (this.allowUnboundVariables) {
       this.variables.add(name)
-      return () => NaN
+      return (_x, rv) => (rv !== undefined && Object.hasOwn(rv, name) ? rv[name]! : NaN)
     }
     throw new ParseError(`unknown identifier '${name}'`, start)
   }
 
-  private asNum(node: number | ((x: number) => number), x: number): number {
-    return typeof node === 'number' ? node : node(x)
+  private asNum(node: MathEvalNode, x: number, rv?: Readonly<Record<string, number>>): number {
+    return typeof node === 'number' ? node : node(x, rv)
   }
 
   /** 在递归解析前限制表达式层数。 */
@@ -324,6 +333,37 @@ export function compileMathExprProgram(expr: string, options: SafeMathOptions = 
 }
 
 /**
+ * 使用已编译的 SafeMathProgram 在指定范围内采样，避免重复解析表达式。
+ * @param program - 由 compileMathExprProgram 编译的程序。
+ * @param xMin - 采样起点。
+ * @param xMax - 采样终点。
+ * @param samples - 采样点数量，至少为 2。
+ * @param params - 运行时参数值映射；任一非有限参数将返回空数组。
+ * @returns 有限的 [x, y] 坐标对。
+ */
+export function sampleProgram(
+  program: SafeMathProgram | null,
+  xMin: number,
+  xMax: number,
+  samples = 200,
+  params: Readonly<Record<string, number>> = {},
+): Array<[number, number]> {
+  if (program === null) return []
+  if (!Number.isFinite(xMin) || !Number.isFinite(xMax) || xMax <= xMin || samples < 2) return []
+  for (const key in params) {
+    if (Object.hasOwn(params, key) && !Number.isFinite(params[key]!)) return []
+  }
+  const points: Array<[number, number]> = []
+  const step = (xMax - xMin) / (samples - 1)
+  for (let i = 0; i < samples; i++) {
+    const x = xMin + step * i
+    const y = program.evaluateWithVars(params, x)
+    if (Number.isFinite(y)) points.push([x, y])
+  }
+  return points
+}
+
+/**
  * 在指定范围内采样表达式。
  * @param expr - 使用 x 和可选参数的数学表达式。
  * @param xMin - 采样起点。
@@ -339,15 +379,6 @@ export function sampleExpr(
   samples = 200,
   params: Record<string, number> = {},
 ): Array<[number, number]> {
-  const fn = compileMathExpr(expr, { vars: params })
-  if (fn === null) return []
-  if (!Number.isFinite(xMin) || !Number.isFinite(xMax) || xMax <= xMin || samples < 2) return []
-  const points: Array<[number, number]> = []
-  const step = (xMax - xMin) / (samples - 1)
-  for (let i = 0; i < samples; i++) {
-    const x = xMin + step * i
-    const y = fn(x)
-    if (Number.isFinite(y)) points.push([x, y])
-  }
-  return points
+  const program = compileMathExprProgram(expr, { vars: params })
+  return sampleProgram(program, xMin, xMax, samples, params)
 }

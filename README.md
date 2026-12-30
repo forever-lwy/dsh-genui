@@ -1,8 +1,6 @@
-> **Fork note (forever-lwy)**: a personal fork of [omdsh-dev/dsh-genui](https://github.com/omdsh-dev/dsh-genui), package `@forever-lwy/dsh-genui`, installed from `github:forever-lwy/dsh-genui` (the default branch `release` carries prebuilt versions). Against upstream: Markdown-first prompting (prose answers stay Markdown however long); pre-render validation selectable as always / uncertain / skip on the plugin's settings page, `render_ui` off by default; a root `theme` and per-node `style`; sandboxed inline ```` ```dsh-html ```` drawings; on-demand component reference through `genui_docs` (the skill body is a ~9K core); and an "Export answer" action that saves a reply as a single HTML file with its rendering.
-
-Includes upstream 0.18.0 schedules, Gantt charts, sandboxed visuals and chart layout fixes. Version 0.18.2 supports native panel state on DSH `0.2.2-rc.5` and `0.3.0-rc.1`. Its `dsh-ui`, `dsh-html` and `svg` fences use the official `conversation.chat.markdown.fence` layers. The global DOM observer, language recovery and detached React-root maintenance have been removed. Ordinary JSON and unlabelled fences keep the host's code view. Session actions, saved form state and settled panel publication retain their existing identities; explicit sidechat providers keep their scoped adapter.
-
-The native boundary is covered by `tests/native-fence.spec.tsx` and a real Chromium check using the published rc.3 slot renderer: `PLAYWRIGHT_BROWSERS_PATH=.e2e-artifacts/.browsers node scripts/check-native-fence-browser.mjs`. Local browser tools live under `.e2e-artifacts/pw`; no running DSH or model credential is used.
+> **@forever-lwy/dsh-genui 0.23.1** requires **DSH >=0.4.0-rc.2**. Install via `github:forever-lwy/dsh-genui`.
+> 基于上游 0.23.0。保留 Markdown 优先、按需 `genui_docs`、主题、回答导出以及 `dsh-ui`、`dsh-html`、`svg` 原生围栏。普通代码块继续由宿主显示。
+> This fork defaults to inline visuals, with usage reporting and the separate render_ui tool off. The upstream guide below describes additional options.
 
 <div align="center">
 
@@ -14,7 +12,7 @@ The native boundary is covered by `tests/native-fence.spec.tsx` and a real Chrom
 </p>
 
 [![npm version](https://img.shields.io/npm/v/@changfenhuang/dsh-genui.svg?style=flat-square&color=3B82F6)](https://www.npmjs.com/package/@changfenhuang/dsh-genui)
-[![DSH Compatibility](https://img.shields.io/badge/DSH-tested%200.2.2--rc.5-10B981?style=flat-square)](https://github.com/omdsh-dev/dsh-genui)
+[![DSH Compatibility](https://img.shields.io/badge/DSH-Web%20compatibility-10B981?style=flat-square)](.github/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg?style=flat-square)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Topic: dsh-plugin](https://img.shields.io/badge/ecosystem-dsh--plugin-purple?style=flat-square)](https://github.com/topics/dsh-plugin)
@@ -38,7 +36,7 @@ The native boundary is covered by `tests/native-fence.spec.tsx` and a real Chrom
 GenUI turns DeepSeek Harness (DSH) assistant replies into **safe, fully interactive UI surfaces**.
 
 > [!IMPORTANT]
-> Install this fork from **`github:forever-lwy/dsh-genui`**. See [Quick Start](#-quick-start) for setup.
+> Install GenUI using the full npm package name **`@changfenhuang/dsh-genui`**. See [Quick Start](#-quick-start) for setup.
 
 Ask “How are this month’s orders doing?”, and instead of plain text or raw code blocks, the response streams out an **interactive sortable data table**, **audio/video players**, **draggable function plots**, **self-grading quizzes**, or a **persistent workspace dock** — all embedded seamlessly within the conversation.
 
@@ -87,7 +85,7 @@ https://github.com/user-attachments/assets/f5db33ec-7471-4d4a-a85b-79c9962ab4ef
 ### 1. Prerequisites
 
 Ensure your environment meets the following requirements:
-- **DSH Version**: built and tested against `0.2.2-rc.5`, Node.js >=24.9.0. Native Markdown fence layers are required; `engines.dsh` remains `*` under this fork’s version policy.
+- **DSH >=0.4.0-rc.2**
 - **pnpm on PATH**: The `dsh plugin` CLI requires pnpm. If missing: run `corepack enable` or `npm i -g pnpm`, then **open a new terminal** and confirm `pnpm -v` prints a version number.
 
 ### 2. Install & Activate
@@ -100,17 +98,17 @@ dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 
 > [!TIP]
-> **Adding only as a Node package?** Run `npm install github:forever-lwy/dsh-genui`. Note that `npm install` only adds the dependency and does not register the plugin with DSH; use the `dsh plugin add` command above for DSH integration.
+
 
 ### 3. Verify in 60 Seconds
 
-1. Refresh the browser after installation. Restart DSH if the host reports `restart-required`.
+1. Restart the DSH web service and **hard refresh** your browser (`Cmd + Shift + R` or `Ctrl + F5`).
 2. In a **new conversation session**, send:
    ```text
    Use dsh-ui to draw a stats dashboard with a sortable service table.
    ```
 3. **Expected result**: The reply renders an in-place interactive dashboard rather than a plain code block.
-4. **Console activation check**: Open your browser Developer Tools Console and look for `[genui] client active; fence-channel=native`.
+4. **Console activation check**: Open your browser Developer Tools Console and look for `[genui] client active; fence-channel=dom`.
 
 ---
 
@@ -118,7 +116,7 @@ dsh plugin --profile web add github:forever-lwy/dsh-genui
 > ### ⚠️ Installation Pitfalls to Avoid
 >
 > 1. **Do Not Use `link:` on a Freshly Cloned Directory**:
->    Build and test in the source checkout. Install the prebuilt fork in the daily profile through dshmarket.
+>    `link:` alone does not bundle or resolve peer assets (mermaid, three.js, React). Use npm for standard usage; reserve `link:` strictly for local development (see [Developer Guide](#-developer-guide)).
 > 2. **Migrating from Legacy `@omdsh-dev`**:
 >    If you installed from GitHub or the old org name before v0.9.2, clean up the stale key:
 >    ```sh
@@ -147,7 +145,7 @@ dsh-genui Capabilities
 - **Graceful Fallback**: If the plugin is absent or disabled, fences degrade cleanly to standard Markdown code blocks without breaking the chat history.
 
 ### 2. 🎨 30+ Component Ecosystem
-- **Freeform visual (`visual`)**. The model can lay out a ticket, preview an interface, draw a diagram or build a small interactive tool directly in a reply. Each visual takes a self-contained HTML fragment with inline CSS, SVG and optional JavaScript.
+- **Freeform visual (`visual`)**. The model can lay out a ticket, preview an interface, draw a diagram or build a small interactive tool directly in a reply. Each visual is a self-contained HTML fragment with inline CSS, SVG and optional JavaScript. Two authoring modes are available (configurable): **file** (default) saves the fragment through the `write_visual_file` tool into the plugin's visual directory (≤1 MB, served live through the plugin route, so one long poster stays unbroken) under an immutable, content-versioned file name — edits create a new file so older messages keep their original visual; **inline** keeps the fragment in the fence (≤12,000 characters). See [docs/visual-guide.md](docs/visual-guide.md) for the authoring guide adapted from Codex visualize's approach.
   - The poster editor in the component anthology lets you edit the title, switch palettes and motifs, adjust line density and preview the result. [Component anthology](https://omdsh-dev.github.io/dsh-genui/anthology.html) · [Prototype source](src/client/examples/poster-studio.ts)
 - **Display & Typography**: Hero banner, Stat cards (`stat` with eyebrow labels, deltas, and sparklines), Tables, Timelines, Code Diffs, Step progress, File trees (interactive expand/collapse), Callouts, and Badges.
 - **Content Font Size**: Card typography grows with the host's Appearance → Content Font Size setting above 17px. At 17px or below, each component keeps its existing size. Standalone HTML exports keep their existing sizes.
@@ -164,6 +162,7 @@ dsh-genui Capabilities
   - **Live Parameter Sliders**: Drag sliders to redraw curves instantly at 60 FPS; supports auto-animation loops.
 - **Mermaid & 3D Visuals**: Flowcharts, sequence diagrams, and lightweight 3D models with on-demand asset loading. A rendered Mermaid diagram opens a zoomable SVG dialog on click: wheel zoom, drag pan, zoom/reset controls, Esc, Close or backdrop to close with focus restored.
 - **Native Galleries**: `carousel` composes existing cards and forms in a responsive, keyboard-navigable horizontal track; `image-group` opens images in a local lightbox with focus restoration. Navigation does not invoke model actions. [Examples and verification](docs/gallery.md).
+- **QR codes**: `qrcode` renders text or URLs as a client-side SVG QR code. With `scan`, the owner reviews the message and enables a link. Anyone with the link can confirm sending that message to the session. Opening or previewing the link alone is read-only. Links expire after ten minutes by default. Use `once: false` only for intentional repeated delivery. Set `publicOrigin` when the host is reached through a proxy or LAN address; a localhost URL is not reachable from a phone.
 - **Native Media**: Inline playback for accessible audio and video URLs, with poster images, aspect ratios, and controls; a single `image` opens a zoom dialog on click and returns focus to the picture when it closes.
 - **KaTeX Math Rendering**: Inline math (`$...$`) and display blocks (`$$...$$`), supporting matrices and multi-line equations.
 
@@ -181,6 +180,8 @@ dsh-genui Capabilities
 
 ### 5. 📌 Persistent Session Workspace & Templates
 - **Session Dock Panel**: Open a persistent dock above the composer via `/panel` or `panel: true`; resize by dragging its border; append tabs incrementally with `append: true`.
+- **My Tools** reads your existing library. The first successful edit saves a separate copy for this version. A downgrade sees the older copy. Later edits in the two versions stay separate.
+- Downloads omit saved custom visual state by default. To include it once, open the card and select **Include custom visual state** in its export menu. Review the file before sharing. Keep the visual directory with your backups. Old messages may still use earlier files.
 - **Template Center & Badges**:
   - **Templates**: Browse 11 pre-built scenario templates directly from the dock to kickstart prompts;
   - **Achievements**: Unlock 12 built-in local exploration badges as you interact with various components.
@@ -247,18 +248,18 @@ sequenceDiagram
     autonumber
     actor User as User
     participant Host as DSH Host / LLM
-    participant DOM as Native Markdown fence slot
+    participant DOM as Conversation DOM
     participant GenUI as GenUI Client Renderer
     participant Assets as On-Demand Assets (ECharts/Three)
 
     User->>Host: Prompt (e.g. "Analyze recent order trends")
     Host-->>DOM: Streams Markdown prose & ```dsh-ui fence
-    DOM->>GenUI: Dispatches language, code and streaming state
+    DOM->>GenUI: Detects fence and normalizes schema against whitelist
     alt Requires Heavy Engines
         GenUI->>Assets: Dynamically fetches engine bundles
         Assets-->>GenUI: Assets loaded
     end
-    GenUI->>DOM: Returns components inside the host React tree
+    GenUI->>DOM: Mounts React component tree incrementally
     opt Client-Side Local Actions
         User->>GenUI: Sort table / Drag plot slider / Answer quiz
         GenUI-->>User: Instant sub-millisecond local update
@@ -279,13 +280,15 @@ Completed GenUI blocks can be exported on demand:
 
 ## 🧑‍💻 Developer Guide
 
-### Local build and checks
+### Local Development (Link Mode)
 
 ```sh
-git clone --branch master https://github.com/forever-lwy/dsh-genui.git
+git clone https://github.com/omdsh-dev/dsh-genui.git
 cd dsh-genui
-pnpm install --frozen-lockfile
-pnpm run check
+pnpm install
+
+# Build and link into your DSH web profile
+dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 
 ### Useful Commands
@@ -293,13 +296,20 @@ pnpm run check
 ```sh
 pnpm run check           # Type checks + full unit test suite + build
 pnpm run test            # Run Vitest unit tests
-pnpm run check:host-api dsh-v0.2.2-rc.5  # Current host API, full suite and build
+pnpm run check:host-api dsh-v0.2.1-rc.3  # Check the retained rc.3 host API
+pnpm run check:host-api dsh-v0.2.1-rc.4  # Check the earlier rc.4 API
+pnpm run check:host-api dsh-v0.2.1-rc.5  # Check the earlier rc.5 API, full suite and build
+pnpm run check:host-api dsh-v0.2.2-rc.1  # Check the earlier 0.2.2 RC API, full suite and build
+pnpm run check:host-api dsh-v0.2.2-rc.5  # Check the current RC API, full suite and build
+pnpm run check:host-api dsh-v0.2.2-alpha.2  # Check the supported npm alpha API, full suite and build
 node scripts/verify-pack.mjs --keep  # Verify and inspect npm tarball
 ```
 
 ### End-to-End (E2E) Testing
 
-CI checks the exact `0.2.2-rc.5` public API, native-fence browser rendering and packed Gallery/Map flows. The tag-triggered release workflow builds and tests the source, then publishes the prebuilt `release` branch. Model actions in browser acceptance use official local replay.
+CI and the release workflow use `scripts/prepare-published-host.mjs` to install exact npm hosts `0.2.2-rc.5` and `0.2.2-alpha.2` for browser checks in fresh web profiles. Set `DSH_HOST_LAYOUT=registry` and `DSH_HOST_VERSION` to the exact version, and use the returned `DSH_ROOT` and `DSH_BIN`. The setup pins Cordis dependencies to each host's published manifest. Gallery, computed fields and Linux Map use official local replay. Source-host jobs stay pinned to official tags, with third-party sidebar integration checked on `0.2.1-rc.3`.
+
+Version tags trigger the build, tests and publication to the release branch.
 
 - **Visual E2E Smoke (No Model API Key Required)**:
   ```sh
@@ -314,20 +324,57 @@ CI checks the exact `0.2.2-rc.5` public API, native-fence browser rendering and 
 
 ### Advanced Profile Configurations
 
+Starting with 0.20, usage reporting is **on by default**. The first owner page shows a notice, including after an upgrade. Turn it off there or under **Settings → GenUI → Send usage statistics to GenUI developers**. The same switch is available under **GenUI panel → Achievements**, including on hosts without plugin settings. Changes apply immediately. Existing explicit opt-outs and local-only choices are respected. GenUI sends daily counts, a random installation ID, OS family and plugin version for 90 days. It excludes chats, form values and files. Local counts are available for 30 days and can be exported or cleared. See the [data guide](docs/usage.md).
+
+Since 0.21, daily categories also cover package origins and card outcomes. No paths, repository URLs, copied content or answers are sent.
+
 To customize plugin behaviors, add configurations under `cordis.patch.yml` in your profile:
 
 ```yaml
 - id: genui
-  name: '@forever-lwy/dsh-genui'
+  name: '@changfenhuang/dsh-genui'
   config:
     renderUiTool: false   # Disable registering the render_ui tool card (fences and panel remain active)
     fenceFeedback: false  # Disable automatic same-turn steer correction on malformed fences
-    fenceSection: full    # full (default), minimal, or false
+    fenceSection: full    # full (default), minimal, strict, or false
+    skillMode: full       # full (default) or compact (common-component quick reference; read the full SKILL.md on demand)
+    customPrompt: ''      # Optional extra prompt text (max 1200 chars), editable in the settings page
+    promptMode: append    # append (default) adds customPrompt after the built-in section; override replaces it
+    baseUrl: ''           # Optional prefix for this plugin's own root-relative URLs (assets and /api/genui/*)
+    visualMode: file      # file (default): write_visual_file saves an immutable, versioned file in visualDir; inline: html directly in the fence
+    visualDir: ''         # '' = ~/.dsh/dsh-genui/visuals; supports ~, absolute paths, or paths relative to DSH_HOME
 ```
 
-The fence guidance setting accepts `full`, `minimal`, or `false`. Full guidance defaults to Markdown and uses components for interaction, trends, structure, visual comparisons, or explicit requests. Minimal guidance supplies the syntax and reference entry point. Setting it to false disables fence guidance. Existing fences and panels can still render.
+On DSH 0.3+ the same fields are editable from **Settings → GenUI** (host `settings.section` + `configForms`): the page saves through the host's config editor, and all fields are volatile so changes apply without restarting DSH.
 
-The model can read current component fields on demand with `genui_docs` and load layout guidance with the session’s compatible `skill` tool. When the agent cannot call `genui_docs`, active fence guidance or a visible render tool receives a compact reference.
+`baseUrl` prefixes every root-relative URL the plugin uses (`/plugins/@changfenhuang/dsh-genui/assets/*`, `/plugins/@changfenhuang/dsh-genui/visual/*`, `/api/genui/usage`, `/api/genui/qr/mint`). Empty (default) keeps today's URLs. A relative value (`ws-1`, no leading slash) resolves against `document.baseURI` in the browser, so a path-prefixed gateway inherits its prefix; a value starting with `/` is rejected, because it would re-anchor to the origin root and silently drop the prefix. An absolute http(s) value is used as-is and also prefixes the scan link the Host mints for `qrcode` `scan`, taking precedence over `publicOrigin` for that link; the Host cannot resolve a relative base, so QR under a prefixed deployment needs an absolute `baseUrl`. Anything that is neither an http(s) URL nor a plain path prefix (`javascript:`, `data:`, credentials, query, fragment) is rejected: the mint route answers HTTP 400, while the browser warns and keeps the unprefixed URLs, because a client exception would break asset loading and rendering. The browser reads `baseUrl` through the host `configForms` service, so requests issued before that binding takes effect stay root-relative, and hosts without `configForms` (and standalone artifacts) never apply a base. When the prefix changes, GenUI discards old usage state and pending counts, refreshes reporting preferences, and retries in-flight engine loads that failed at the old URL, and recovers an already failed Mermaid card. Use `.` when the document base already carries the prefix: every path then resolves against that base. `baseUrl` is configured in `cordis.patch.yml` only; the settings page does not expose it.
+
+`fenceSection` controls both fence guidance detail and usage preference:
+
+| Mode | Behavior |
+| --- | --- |
+| `full` (default) | Provides syntax and essential rules, and proactively uses components for comparisons along shared dimensions, numerical trends, process dependencies, and user interaction, without waiting for a reminder. |
+| `minimal` | Keeps only the fence example and the requirement to load the GenUI skill; user instructions determine usage preference. |
+| `strict` | Logic that can be shown graphically (flows, chains, architecture, state, comparisons/trade-offs, plans, troubleshooting, metric trends) MUST default to a `dsh-ui` fence, with a content-type → component map. Prose is reserved for true exceptions (one-line facts, small talk, explicit prose requests). No per-answer card or component quota. |
+| `false` | Omits the `genui:fence` section. |
+
+`skillMode` chooses the bundled `genui` skill body loaded through the skill loader. `full` (default) keeps the complete reference. `compact` loads [SKILL.compact.md](./SKILL.compact.md), a quick reference for common layouts, data displays, charts, forms and interaction rules; advanced/low-frequency components, `Computed`, and the full `visual`/`echart`/`mermaid` constraints direct the model to read the complete `SKILL.md` from the skill's `resourceBase` when needed. The compact file is 8,482 characters versus 46,208 for the full reference (both include frontmatter); the trade-off is one extra file read when a response needs the omitted details. `skillMode` does not change what fences can render, does not alter `genui:fence`, and does not rewrite a user-installed `genui` skill. Both values apply on the next skill read without restarting DSH 0.3+.
+
+If Compact still loads the full guide, check your project and personal skill directories. A `genui` skill in either location takes precedence over the bundled one, including copies created by `scripts/install.sh`.
+
+`customPrompt` (max 1200 characters) appends to the `genui:fence` section by default (`promptMode: append`) or replaces it (`promptMode: override`). When `fenceSection: false` the custom prompt is not injected. The combined GenUI fence + reference sections always stay within the 3400-character budget: text that would overflow in `append` mode is clipped to the remaining room, and the settings page shows a live counter plus the remaining capacity, blocking saves that exceed either limit.
+
+Requirement words follow [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119): valid JSON, current fields, and explicit user language and presentation requirements are MUST rules. In `full`, using appropriate UI for comparisons, trends, dependencies, and interaction is SHOULD guidance; card wrappers are MAY. `full` sets no list-length trigger or component quota. Ordinary explanations and short lists default to prose. Modes guide behavior rather than guaranteeing a fixed usage rate.
+
+Use fences for inline reply content, `render_ui` for a standalone UI in the tool result, and `panel:true` for the session panel that updates in place. Both fences and tools preserve interaction state; choose by placement. `card` is an optional container: avoiding unnecessary card wrappers does not mean avoiding GenUI.
+
+For long comparisons, keep cells short and put explanations in the reply. Split independent topics into separate specs and validate each one. Keep linked controls and their submit button together. `validate_dsh_ui` accepts JSON text or an object in `spec`. If the provider rejects the outer arguments as `MALFORMED_RESPONSE`, the tool never runs and the turn may stop. Retry with a smaller spec.
+
+Skill availability is resolved in the current agent's tool view, including preset-owned loaders. The visible tool must expose the Skill loader contract, and `genui` must allow model invocation. When the skill already includes current fields, no component reference is injected, even if the user has appended preferences.
+
+If a local `genui` skill is out of date, the plugin reserves space for the configured fence and custom prompt first. It then adds missing or changed fields in `genui:reference`, switching to compact examples and validation guidance if the update exceeds the remaining space. Current system fields take precedence over older fields. The plugin leaves user skill files untouched and passes expressions such as `{{fieldId}}` in custom prompts through literally.
+
+If a compatible loader or model-invocable GenUI skill is unavailable, a compact field reference is supplied for fence guidance or an available `render_ui` tool. `fenceSection: false` omits fence guidance; disabling both fence guidance and `render_ui` also omits the reference. Neither setting disables fence rendering or panels. The dsh-go `genui:native` section and tool definitions have independent guidance and token costs. Loading the full skill for an actual UI response still consumes context; this change removes the unconditional duplicate catalog rather than making that load free.
 
 ### Embedding into Other Applications
 
@@ -372,7 +419,7 @@ See [the sidechat surface adapter contract](docs/sidechat-surfaces.md). BetterSi
 <summary><strong>Q: Why are dsh-ui fences still showing up as raw code blocks?</strong></summary>
 
 1. Open your browser Developer Tools (F12) and inspect the Console.
-2. Search for the log `[genui] client active; fence-channel=native`:
+2. Search for the log `[genui] client active; fence-channel=dom`:
    - **If missing**: The client bundle was not activated by the host. Verify that `dsh plugin list` shows the plugin as active, restart DSH web, and hard refresh your browser;
    - **If present**: Check whether the code block language identifier is strictly `dsh-ui` and that its body contains valid JSON.
 </details>
@@ -386,7 +433,7 @@ DSH plugin management calls `pnpm` under the hood. Run `corepack enable` or `npm
 <details>
 <summary><strong>Q: npm install returns 404?</strong></summary>
 
-Refresh dshmarket to check the published version of this fork.
+
 </details>
 
 <details>
@@ -394,7 +441,7 @@ Refresh dshmarket to check the published version of this fork.
 
 Heavier engines are lazy-loaded through plugin-provided static routes upon their first appearance. Hard refresh your browser (`Cmd + Shift + R`). If the issue persists, reinstall the package:
 ```sh
-dsh plugin --profile web remove @forever-lwy/dsh-genui
+dsh plugin --profile web remove @changfenhuang/dsh-genui
 dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 </details>
@@ -402,7 +449,7 @@ dsh plugin --profile web add github:forever-lwy/dsh-genui
 <details>
 <summary><strong>Q: The chat screen goes blank when rendering a fence?</strong></summary>
 
-This version uses the native Markdown fence layers in DSH `0.2.2-rc.5`. Upgrade the host before updating this plugin.
+This fork requires DSH `>=0.4.0-rc.2`.
 </details>
 
 ---
@@ -420,6 +467,7 @@ This version uses the native Markdown fence layers in DSH `0.2.2-rc.5`. Upgrade 
 
 ## 🔗 Links & Community
 
+- [🎨 Share component designs, style ideas and pull requests](https://github.com/omdsh-dev/dsh-genui/discussions/510)
 - [Linux.do Community Discussion](https://linux.do)
 - Visit the [Live Product Site](https://omdsh-dev.github.io/dsh-genui/) to explore more demos.
 

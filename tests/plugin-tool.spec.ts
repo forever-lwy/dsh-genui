@@ -11,17 +11,35 @@ const tool = createRenderUiTool()
 const text = (content: string) => ({ type: 'text', content })
 
 describe('validated fence delivery', () => {
-  it('returns an exact validated JSON body when native projection is unavailable', async () => {
-    const spec = { computed: [{ id: 'total', expr: 'people*30+60' }], items: [
-      { type: 'input', id: 'people', inputType: 'number', value: '8' },
-      { type: 'stat', label: '合计', value: '{{total}}' },
-    ] }
+  it('omits redundant validated_json when an unchanged valid spec needs no native projection', async () => {
+    const spec = { items: Array.from({ length: 10 }, () => ({ type: 'text', content: 'x'.repeat(1000) })) }
     const value = String(await createValidateDshUiTool().execute({ spec }))
+    expect(value).toContain('status=valid')
     expect(value).toContain('next=emit_fence')
+    expect(value).toContain('emit=original_spec')
+    expect(value).not.toContain('native_fence_json:')
+    expect(value).not.toContain('validated_json:')
+  })
+
+  it('returns normalized validated_json when alias normalization or unknown-field stripping modified the spec', async () => {
+    const spec = { items: [{ type: 'callout', text: '别名归一' }] }
+    const value = String(await createValidateDshUiTool().execute({ spec }))
+    expect(value).toContain('status=valid')
+    expect(value).toContain('next=emit_fence')
+    expect(value).not.toContain('emit=original_spec')
     expect(value).not.toContain('native_fence_json:')
     const body = value.split('validated_json:\n```\n')[1]?.split('\n```')[0]
     expect(body).toBeDefined()
     expect(JSON.parse(body!)).toEqual(processGenuiSpec(spec).spec)
+  })
+
+  it('falls back to emit=original_spec when nativeProjection is enabled but the 16 KiB budget is exceeded', async () => {
+    const spec = { items: Array.from({ length: 10 }, () => ({ type: 'text', content: 'x'.repeat(1000) })) }
+    const value = String(await createValidateDshUiTool(true, undefined, { nativeProjection: true }).execute({ spec }))
+    expect(value).toContain('next=emit_fence')
+    expect(value).toContain('emit=original_spec')
+    expect(value).not.toContain('native_fence_json:')
+    expect(value).not.toContain('validated_json:')
   })
 
   it('blocks the table placeholder from the real-model failure before delivery', async () => {
@@ -83,7 +101,11 @@ describe('render_ui execute', () => {
     expect(result).toContain('status=invalid')
     expect(result).toContain(`items[0].code length ${code.length} exceeds SVG limit ${GENUI_LIMITS.maxCode}`)
     expect(result).toContain('next=fix_and_revalidate')
-    await expect(tool.execute({ spec })).rejects.toThrow('exceeds SVG limit')
+    const renderResult = String(await tool.execute({ spec }))
+    expect(renderResult).toContain('[genui-render]')
+    expect(renderResult).toContain('status=invalid')
+    expect(renderResult).toContain('exceeds SVG limit')
+    expect(renderResult).toContain('next=fix_and_retry')
   })
 
   it('returns a render summary for a valid spec', async () => {
@@ -99,8 +121,17 @@ describe('render_ui execute', () => {
   })
 
   it('returns a corrective message for an unusable spec', async () => {
-    const value = await tool.execute({ spec: 'not a tree' })
-    expect(String(value)).toContain('error=invalid_spec')
+    const invalidJson = String(await tool.execute({ spec: 'not a tree' }))
+    expect(invalidJson).toContain('[genui-render]')
+    expect(invalidJson).toContain('status=invalid')
+    expect(invalidJson).toContain('error=invalid_json')
+    expect(invalidJson).toContain('next=fix_and_retry')
+
+    const missingItems = String(await tool.execute({ spec: {} }))
+    expect(missingItems).toContain('[genui-render]')
+    expect(missingItems).toContain('status=invalid')
+    expect(missingItems).toContain('error=invalid_spec')
+    expect(missingItems).toContain('next=fix_and_retry')
   })
 
   it('unwraps bridge-wrapped spec shapes (transport compatibility)', async () => {
@@ -136,7 +167,8 @@ describe('render_ui execute', () => {
       // passed the raw broken text through; it must not crash and must not
       // pretend the spec is valid.
       const value = await tool.execute({ arguments: '{"spec": {"items": [' } as never)
-      expect(String(value)).toContain('error=invalid_spec')
+      expect(String(value)).toContain('status=invalid')
+      expect(String(value)).toContain('error=invalid_json')
       expect(spy).toHaveBeenCalledOnce()
       expect(String(spy.mock.calls[0]![0])).toContain('[genui-tool] spec wrapped as arguments-string')
     } finally {
@@ -145,7 +177,7 @@ describe('render_ui execute', () => {
   })
 
   it('rejects chart aliases and invalid data instead of silently rendering bars', async () => {
-    await expect(tool.execute({
+    const result = String(await tool.execute({
       spec: {
         items: [{
           type: 'chart',
@@ -153,9 +185,14 @@ describe('render_ui execute', () => {
           data: [{ label: 1, value: '128' }],
         }],
       },
-    })).rejects.toThrow(
-      'items[0].variant is unsupported; use kind; items[0].data[0].label must be a string; items[0].data[0].value must be a finite number',
-    )
+    }))
+    expect(result).toContain('[genui-render]')
+    expect(result).toContain('status=invalid')
+    expect(result).toContain('error=invalid_chart_fields')
+    expect(result).toContain('items[0].variant is unsupported; use kind')
+    expect(result).toContain('items[0].data[0].label must be a string')
+    expect(result).toContain('items[0].data[0].value must be a finite number')
+    expect(result).toContain('next=fix_and_retry')
   })
 
   it('accepts multi-series line charts (v3) and rejects donut series', async () => {
@@ -172,20 +209,76 @@ describe('render_ui execute', () => {
       },
     }))
     expect(rendered).toContain('status=rendered')
-    await expect(tool.execute({
+    const donut = String(await tool.execute({
       spec: {
         items: [{ type: 'chart', kind: 'donut', series: [{ label: 'A', data: [{ label: 'X', value: 1 }] }] }],
       },
-    })).rejects.toThrow('items[0].series is only supported for bars and line')
+    }))
+    expect(donut).toContain('[genui-render]')
+    expect(donut).toContain('status=invalid')
+    expect(donut).toContain('error=invalid_chart_fields')
+    expect(donut).toContain('items[0].series is only supported for bars and line')
+    expect(donut).toContain('next=fix_and_retry')
   })
 
   it('does not green-light a dropped native image beside an opaque custom node', async () => {
     const spec = { items: [{ type: 'image' }, { type: 'custom-widget', payload: { owner: 'plugin' } }] }
-    await expect(tool.execute({ spec })).rejects.toThrow('repair dropped')
+    const renderValue = String(await tool.execute({ spec }))
+    expect(renderValue).toContain('[genui-render]')
+    expect(renderValue).toContain('status=invalid')
+    expect(renderValue).toContain('declared=1')
+    expect(renderValue).toContain('rendered=0')
+    expect(renderValue).toContain('dropped=1')
+    expect(renderValue).toContain('repair dropped')
+    expect(renderValue).toContain('next=fix_and_retry')
 
     const value = String(await createValidateDshUiTool().execute({ spec }))
     expect(value).toContain('status=invalid')
     expect(value).not.toContain('status=valid')
+  })
+
+  it('auto-repairs trailing commas and outer Markdown fences in render_ui, and returns structured diagnostics for pie chart, partial drop, and unknown kpi-card', async () => {
+    const trailingComma = '{"title":"修复测试","items":[{"type":"text","content":"ok",},],}'
+    const repairedRender = String(await tool.execute({ spec: trailingComma }))
+    expect(repairedRender).toContain('[genui-render]')
+    expect(repairedRender).toContain('status=rendered')
+    expect(repairedRender).toContain('rendered=1')
+    expect(tool.output.presentationMeta!({ spec: trailingComma })).not.toBeNull()
+    expect(tool.presentCall!({ spec: trailingComma })).toEqual({ card: 'generic', title: '渲染 UI：修复测试', kind: 'other' })
+
+    const fenced = '```dsh-ui\n{"title":"围栏剥离","items":[{"type":"text","content":"ok"}]}\n```'
+    const fencedRender = String(await tool.execute({ spec: fenced }))
+    expect(fencedRender).toContain('status=rendered')
+    expect(tool.output.presentationMeta!({ spec: fenced })).not.toBeNull()
+
+    const pie = String(await tool.execute({
+      spec: { items: [{ type: 'chart', kind: 'pie', data: [{ label: 'A', value: 1 }] }] },
+    }))
+    expect(pie).toContain('[genui-render]')
+    expect(pie).toContain('status=invalid')
+    expect(pie).toContain('error=invalid_chart_fields')
+    expect(pie).toContain('kind must be bars, line, or donut')
+    expect(pie).toContain('next=fix_and_retry')
+
+    const partialDrop = String(await tool.execute({
+      spec: { items: [{ type: 'text', content: 'ok' }, { type: 'stat', label: 'missing-value' }] },
+    }))
+    expect(partialDrop).toContain('[genui-render]')
+    expect(partialDrop).toContain('status=invalid')
+    expect(partialDrop).toContain('declared=2')
+    expect(partialDrop).toContain('rendered=1')
+    expect(partialDrop).toContain('dropped=1')
+    expect(partialDrop).toContain('node=items[1]')
+    expect(partialDrop).toContain('field=value')
+    expect(partialDrop).toContain('next=fix_and_retry')
+
+    const unknownComp = String(await tool.execute({
+      spec: { items: [{ type: 'kpi-card', label: 'MRR', value: '10k' }] },
+    }))
+    expect(unknownComp).toContain('[genui-render]')
+    expect(unknownComp).toContain('status=invalid')
+    expect(unknownComp).toContain("unknown type 'kpi-card'")
+    expect(unknownComp).toContain('next=fix_and_retry')
   })
 
   it('includes native-field warnings in a successful render summary', async () => {
@@ -237,16 +330,33 @@ describe('render_ui projections', () => {
 describe('validate_dsh_ui tool', () => {
   const vtool = createValidateDshUiTool()
 
-  it('registers under the validate_dsh_ui name with a spec argument', () => {
-    expect(vtool.name).toBe('validate_dsh_ui')
-    expect(vtool.description).toContain('dsh-ui fence')
-    const parameters = vtool.parameters as { required?: string[] }
-    expect(parameters.required).toContain('spec')
+  it('explains how to keep independent tool arguments small on render_ui without duplicating onto validate_dsh_ui (#482)', () => {
+    const renderTool = createRenderUiTool()
+    expect(renderTool.description).toContain('Keep table cells short')
+    expect(renderTool.description).toContain('separate calls')
+    expect(renderTool.description).toContain('Keep linked controls together')
+    expect(vtool.description).not.toContain('Keep table cells short')
+    expect(createValidateDshUiTool(false).description).not.toContain('Keep table cells short')
   })
 
-  it('approves a valid fence body (string or object)', async () => {
+  it('registers under the validate_dsh_ui name with a string spec schema (no oneOf/bare object)', () => {
+    expect(vtool.name).toBe('validate_dsh_ui')
+    expect(vtool.description).toContain('dsh-ui fence')
+    for (const candidate of [vtool, createValidateDshUiTool(false)]) {
+      const parameters = candidate.parameters as {
+        required?: string[]
+        properties?: { spec?: { type?: string; oneOf?: unknown } }
+      }
+      expect(parameters.required).toContain('spec')
+      expect(parameters.properties?.spec?.type).toBe('string')
+      expect(parameters.properties?.spec?.oneOf).toBeUndefined()
+    }
+  })
+
+  it('approves a valid fence body (string, outer-fenced string, or defensive object)', async () => {
     const good = '{"title":"x","items":[{"type":"text","content":"好"}]}'
     expect(String(await vtool.execute({ spec: good }))).toContain('status=valid')
+    expect(String(await vtool.execute({ spec: `\`\`\`dsh-ui\n${good}\n\`\`\`` }))).toContain('status=valid')
     expect(String(await vtool.execute({ spec: JSON.parse(good) }))).toContain('status=valid')
     expect(String(await vtool.execute(good))).toContain('status=valid')
   })
@@ -254,19 +364,42 @@ describe('validate_dsh_ui tool', () => {
   it.each([
     { type: 'list', title: '标题', items: [{ title: '条目', desc: '正文' }] },
     { type: 'chart', kind: 'bars', title: '标题', data: [{ label: 'A', value: 1 }] },
-  ])('requires correction of an unsupported %s field before emitting', async node => {
+    { type: 'stat', label: '收入', value: '¥100', subtitle: '环比 +5%' },
+  ])('treats stripped unknown %s fields as non-blocking warnings and returns cleaned validated_json', async node => {
     const value = String(await vtool.execute({ spec: { items: [node] } }))
-    expect(value).toContain('warning=unknown_field path="items[0].title"')
-    expect(value).toContain('next=fix_and_revalidate')
-    expect(value).not.toContain('next=emit_fence')
+    expect(value).toContain('status=valid')
+    expect(value).toContain('warning=unknown_field')
+    expect(value).toContain('next=emit_fence')
+    expect(value).not.toContain('next=fix_and_revalidate')
+    const body = value.split('validated_json:\n```\n')[1]?.split('\n```')[0]
+    expect(body).toBeDefined()
+    const parsed = JSON.parse(body!) as { items: Array<Record<string, unknown>> }
+    expect(parsed.items[0]).not.toHaveProperty('subtitle')
+    expect(parsed.items[0]).not.toHaveProperty('title')
   })
 
-  it('does not green-light an unknown field after repairing JSON', async () => {
-    const value = String(await vtool.execute({ spec: '{"items":[{"type":"text","content":"正文","extra":true,}],}' }))
+  it('normalizes aliases and strips unknown fields inside repaired_json on syntax repair', async () => {
+    const value = String(await vtool.execute({
+      spec: '{"items":[{"type":"callout","text":"别名正文","extra":true,}],}',
+    }))
     expect(value).toContain('repair=applied')
+    expect(value).toContain('warning=alias_normalized')
     expect(value).toContain('warning=unknown_field path="items[0].extra"')
-    expect(value).toContain('next=fix_and_revalidate')
-    expect(value).not.toContain('next=emit_repaired_fence')
+    expect(value).toContain('next=emit_repaired_fence')
+    expect(value).not.toContain('next=fix_and_revalidate')
+    const body = value.split('repaired_json:\n```\n')[1]?.split('\n```')[0]
+    expect(body).toBeDefined()
+    expect(JSON.parse(body!)).toEqual({ items: [{ type: 'callout', content: '别名正文' }] })
+
+    const withNative = String(await createValidateDshUiTool(true, undefined, { nativeProjection: true }).execute({
+      spec: '{"items":[{"type":"callout","text":"别名正文",}],}',
+    }))
+    expect(withNative).toContain('next=emit_repaired_fence')
+    const nativeBody = withNative.split('repaired_json:\n```\n')[1]?.split('\n```')[0]
+    expect(nativeBody).toBeDefined()
+    const nativeParsed = JSON.parse(nativeBody!) as { type?: string; items?: Array<Record<string, unknown>> }
+    expect(nativeParsed.type).toBe('stack')
+    expect(nativeParsed.items).toEqual([{ type: 'callout', content: '别名正文' }])
   })
 
   it('accepts correctly escaped quotes in supported components', async () => {
@@ -354,7 +487,9 @@ describe('validate_dsh_ui tool', () => {
     expect(value).not.toContain('warning=block_markdown')
   })
 
-  it('keeps chart category labels free of block Markdown warnings', async () => {
+  it('reports block Markdown warnings on chart category labels as well as series labels', async () => {
+    // chart.data[].label and chart.series[].data[].label are rendered through renderInline(),
+    // so fenced code blocks and Markdown tables inside them are now diagnosed alongside series.label.
     const value = String(await vtool.execute({ spec: { items: [
       { type: 'chart', data: [
         { label: '版本 ```alpha```', value: 1 },
@@ -366,14 +501,18 @@ describe('validate_dsh_ui tool', () => {
       ] }] },
     ] } }))
     expect(value).toContain('status=valid')
-    expect(value).toContain('next=emit_fence')
-    expect(value).not.toContain('warning=block_markdown')
+    expect(value).toContain('warning=block_markdown path=items[0].data[0].label kind=fenced_code replacement=code')
+    expect(value).toContain('warning=block_markdown path=items[0].data[1].label kind=markdown_table replacement=table')
+    expect(value).toContain('warning=block_markdown path=items[1].series[0].data[0].label kind=fenced_code replacement=code')
+    expect(value).toContain('warning=block_markdown path=items[1].series[0].data[1].label kind=markdown_table replacement=table')
+    expect(value).toContain('next=fix_and_revalidate')
 
     const seriesLabel = String(await vtool.execute({ spec: { items: [
       { type: 'chart', series: [{ label: '```series```', data: [{ label: '```category```', value: 1 }] }] },
     ] } }))
     expect(seriesLabel).toContain('warning=block_markdown path=items[0].series[0].label kind=fenced_code replacement=code')
-    expect(seriesLabel.match(/warning=block_markdown/g)).toHaveLength(1)
+    expect(seriesLabel).toContain('warning=block_markdown path=items[0].series[0].data[0].label kind=fenced_code replacement=code')
+    expect(seriesLabel.match(/warning=block_markdown/g)).toHaveLength(2)
   })
 
   it('requires content changes after repairing JSON with block Markdown', async () => {
@@ -680,11 +819,173 @@ describe('validate_dsh_ui tool', () => {
 
   it('keeps the diagnostics-only reply when the body cannot be repaired', async () => {
     const value = String(await vtool.execute({ spec: '{"items": [{"type": "tex' }))
-    // repairable in theory, but the result is not a valid spec (missing content) — wait:
-    // this one IS completable but the spec has no valid nodes; assert the no-auto-repair path:
+    // Completable into valid JSON, so the unified post-repair pipeline reports the dropped node
+    // and attaches repaired_json instead of falling through to repair=failed.
+    expect(value).toContain('repair=applied')
+    expect(value).toContain('repaired_json:')
+    expect(value).toContain('next=fix_and_revalidate')
+    expect(value).not.toContain('repair=failed')
+
     const bad = '{"title": "x", garbage'
     const v2 = String(await vtool.execute({ spec: bad }))
     expect(v2).toContain('repair=failed')
     expect(v2).toMatch(/likely_causes=.*unescaped_backslash/)
+  })
+
+  it('preserves non-chart spec and dropped-node diagnostics after repairing JSON syntax', async () => {
+    const statMissingValue = String(await vtool.execute({
+      spec: '{"items":[{"type":"stat","label":"QPS",},],}',
+    }))
+    expect(statMissingValue).toContain('status=invalid')
+    expect(statMissingValue).toContain('node=items[0]')
+    expect(statMissingValue).toContain('type=stat')
+    expect(statMissingValue).toContain('field=value')
+    expect(statMissingValue).toContain('repair=applied')
+    expect(statMissingValue).toContain('repaired_json:')
+    expect(statMissingValue).toContain('next=fix_and_revalidate')
+    expect(statMissingValue).not.toContain('repair=failed')
+
+    const calloutUnclosed = String(await vtool.execute({
+      spec: '{"items":[{"type":"callout","title":"Note"',
+    }))
+    expect(calloutUnclosed).toContain('node=items[0]')
+    expect(calloutUnclosed).toContain('type=callout')
+    expect(calloutUnclosed).toContain('field=content')
+    expect(calloutUnclosed).toContain('repair=applied')
+    expect(calloutUnclosed).toContain('repaired_json:')
+    expect(calloutUnclosed).not.toContain('repair=failed')
+
+    const fullWidthTableInvalidRows = String(await vtool.execute({
+      spec: '{"items"：[{"type"："table"，"columns"：["A"]，"rows"：42}]}',
+    }))
+    expect(fullWidthTableInvalidRows).toContain('node=items[0]')
+    expect(fullWidthTableInvalidRows).toContain('type=table')
+    expect(fullWidthTableInvalidRows).toContain('repair=applied')
+    expect(fullWidthTableInvalidRows).toContain('repaired_json:')
+    expect(fullWidthTableInvalidRows).not.toContain('repair=failed')
+
+    const unknownComputed = String(await vtool.execute({
+      spec: '{"items":[{"type":"text","content":"{{missing_metric}}",},]}',
+    }))
+    expect(unknownComputed).toContain('error=invalid_spec')
+    expect(unknownComputed).toContain('missing_metric')
+    expect(unknownComputed).toContain('repair=applied')
+    expect(unknownComputed).toContain('repaired_json:')
+    expect(unknownComputed).toContain('next=fix_and_revalidate')
+    expect(unknownComputed).not.toContain('repair=failed')
+
+    const missingItems = String(await vtool.execute({
+      spec: '{"title":"No items",}',
+    }))
+    expect(missingItems).toContain('error=invalid_spec')
+    expect(missingItems).toContain('spec.items must be an array')
+    expect(missingItems).toContain('repair=applied')
+    expect(missingItems).toContain('repaired_json:')
+    expect(missingItems).toContain('next=fix_and_revalidate')
+    expect(missingItems).not.toContain('repair=failed')
+  })
+
+  it('reports dropped-node diagnosis for same-type siblings and nested tabs end-to-end', async () => {
+    const value = String(await vtool.execute({
+      spec: {
+        items: [
+          { type: 'stat', label: 'Good', value: '1' },
+          { type: 'tabs', tabs: [{ label: 'T1', items: [{ type: 'stat', label: 'Bad nested' }] }] },
+        ],
+      },
+    }))
+    expect(value).toContain('status=invalid')
+    expect(value).toContain('node=items[1].tabs[0].items[0]')
+    expect(value).toContain('type=stat')
+    expect(value).toContain('field=value')
+    expect(value).toContain('written=label')
+  })
+
+  it('attaches non-blocking block_markdown soft warnings on render_ui while keeping status=rendered', async () => {
+    const result = String(await tool.execute({
+      spec: {
+        items: [
+          { type: 'callout', content: '```js\nfoo()\n```' },
+          { type: 'popover', label: 'Info', content: '| A | B |\n|---|---|\n| 1 | 2 |' },
+        ],
+      },
+    }))
+    expect(result).toContain('[genui-render]')
+    expect(result).toContain('status=rendered')
+    expect(result).toContain('warning=block_markdown path=items[0].content kind=fenced_code replacement=code')
+    expect(result).toContain('warning=block_markdown path=items[1].content kind=markdown_table replacement=table')
+  })
+
+  it('emits non-blocking efficiency warnings for single-child card, dual focal point, and repeated computed field', async () => {
+    const singleChild = String(await vtool.execute({
+      spec: { items: [{ type: 'card', items: [{ type: 'stat', label: 'A', value: '1' }] }] },
+    }))
+    expect(singleChild).toContain('status=valid')
+    expect(singleChild).toContain('next=emit_fence')
+    expect(singleChild).toContain('warning=efficiency kind=single_child_card')
+
+    // card with tone + single list is a semantic container and must NOT trigger single_child_card.
+    const toneList = String(await vtool.execute({
+      spec: { items: [{ type: 'card', title: '风险', tone: 'warning', items: [{ type: 'list', items: ['a', 'b'] }] }] },
+    }))
+    expect(toneList).toContain('status=valid')
+    expect(toneList).not.toContain('single_child_card')
+
+    const dualFocal = String(await vtool.execute({
+      spec: { items: [{ type: 'hero', title: '封面' }, { type: 'stat', label: '主指标', value: '99%', size: 'hero' }] },
+    }))
+    expect(dualFocal).toContain('status=valid')
+    expect(dualFocal).toContain('next=emit_fence')
+    expect(dualFocal).toContain('warning=efficiency kind=dual_focal_point')
+
+    const repeated = String(await vtool.execute({
+      spec: {
+        computed: [{ id: 'total', expr: 'price * 2' }],
+        items: [
+          { type: 'input', id: 'price', value: '10' },
+          { type: 'stat', label: '总价', value: '{{total}}' },
+          { type: 'text', content: '合计 {{total}}' },
+          { type: 'table', columns: ['项目', '金额'], rows: [['总计', '{{total}}']] },
+        ],
+      },
+    }))
+    expect(repeated).toContain('status=valid')
+    expect(repeated).toContain('next=emit_fence')
+    expect(repeated).toContain('warning=efficiency kind=repeated_computed_field')
+  })
+
+  it('emits matching non-blocking efficiency warnings on render_ui while keeping status=rendered', async () => {
+    const singleChild = String(await tool.execute({
+      spec: { items: [{ type: 'card', items: [{ type: 'stat', label: 'A', value: '1' }] }] },
+    }))
+    expect(singleChild).toContain('[genui-render]')
+    expect(singleChild).toContain('status=rendered')
+    expect(singleChild).toContain('warning=efficiency kind=single_child_card')
+
+    const titledTableCard = String(await tool.execute({
+      spec: { items: [{ type: 'card', title: '指标表', items: [{ type: 'table', columns: ['指标'], rows: [['CPU']] }] }] },
+    }))
+    expect(titledTableCard).toContain('status=rendered')
+    expect(titledTableCard).toContain('warning=efficiency kind=single_child_card')
+
+    const dualFocal = String(await tool.execute({
+      spec: { items: [{ type: 'hero', title: '封面' }, { type: 'stat', label: '主指标', value: '99%', size: 'hero' }] },
+    }))
+    expect(dualFocal).toContain('status=rendered')
+    expect(dualFocal).toContain('warning=efficiency kind=dual_focal_point')
+
+    const repeated = String(await tool.execute({
+      spec: {
+        computed: [{ id: 'total', expr: 'price * 2' }],
+        items: [
+          { type: 'input', id: 'price', value: '10' },
+          { type: 'stat', label: '总价', value: '{{total}}' },
+          { type: 'text', content: '合计 {{total}}' },
+          { type: 'table', columns: ['项目', '金额'], rows: [['总计', '{{total}}']] },
+        ],
+      },
+    }))
+    expect(repeated).toContain('status=rendered')
+    expect(repeated).toContain('warning=efficiency kind=repeated_computed_field')
   })
 })

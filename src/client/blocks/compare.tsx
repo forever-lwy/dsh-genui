@@ -10,7 +10,7 @@
  *
  * The zoom dialog is a native <dialog> kept inside the block subtree so it
  * inherits the host theme tokens (same approach as image-group).
- * @module @changfenhuang/dsh-genui/client/blocks/compare
+ * @module @forever-lwy/dsh-genui/client/blocks/compare
  */
 import {
   useCallback, useEffect, useId, useLayoutEffect, useRef, useState,

@@ -1,12 +1,6 @@
-> **Fork 说明（forever-lwy）**：本仓库是 [omdsh-dev/dsh-genui](https://github.com/omdsh-dev/dsh-genui) 的个人 fork，包名 `@forever-lwy/dsh-genui`，安装来源 `github:forever-lwy/dsh-genui`（默认分支 `release` 为预构建版本）。相对上游：
-> - 提示词以 Markdown 为默认，会议纪要、总结、报告等文字回答再长也不出组件；
-> - 生成前校验可在插件设置页选择 always / uncertain / skip（skip 不注册 `validate_dsh_ui`）；`render_ui` 默认关闭；
-> - 根级 `theme`（强调色、圆角、疏密、字体、表面、背景、色板、阴影）与任意节点 `style`；
-> - ```` ```dsh-html ```` 自定义画面：沙箱 iframe 中内联渲染，透明背景、自适应高度、跟随主题，可选脚本与外链资源；
-> - 技能按需加载：常驻提示只有组件目录，模型用 `genui_docs` 读取选中组件的细节；
-> - 回答操作栏“导出回答”：导出保留渲染效果的单文件 HTML（GenUI 块离线仍可交互）。
-
-同步上游 0.18.0 的日程表、甘特图、沙箱自由展示区和图表布局修复。0.18.2 兼容 DSH `0.2.2-rc.5` 和 `0.3.0-rc.1` 的原生面板状态读写。网页端沿用官方 `conversation.chat.markdown.fence` 槽位，渲染 `dsh-ui`、`dsh-html` 和 `svg`。主聊天的全局 DOM 观察器、语言猜测和独立 React 根维护已删除；普通 JSON 与无语言围栏保留为代码。表单持久状态、会话动作、面板去重沿用原有身份，侧聊继续通过显式 adapter 接入。
+> **@forever-lwy/dsh-genui 0.23.1** requires **DSH >=0.4.0-rc.2**. Install via `github:forever-lwy/dsh-genui`.
+> 基于上游 0.23.0。保留 Markdown 优先、按需 `genui_docs`、主题、回答导出以及 `dsh-ui`、`dsh-html`、`svg` 原生围栏。普通代码块继续由宿主显示。
+> 本分支默认关闭统计与独立渲染工具，文件画面模式按需开启。以下上游功能说明以本分支设置为准。
 
 <div align="center">
 
@@ -18,7 +12,7 @@
 </p>
 
 [![npm version](https://img.shields.io/npm/v/@changfenhuang/dsh-genui.svg?style=flat-square&color=3B82F6)](https://www.npmjs.com/package/@changfenhuang/dsh-genui)
-[![DSH Compatibility](https://img.shields.io/badge/DSH-tested%200.2.2--rc.5-10B981?style=flat-square)](https://github.com/omdsh-dev/dsh-genui)
+[![DSH Compatibility](https://img.shields.io/badge/DSH-Web%20compatibility-10B981?style=flat-square)](.github/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg?style=flat-square)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Topic: dsh-plugin](https://img.shields.io/badge/ecosystem-dsh--plugin-purple?style=flat-square)](https://github.com/topics/dsh-plugin)
@@ -42,7 +36,7 @@
 GenUI 将大模型的文本回答无缝升级为**安全、可交互的原生 DSH 界面**。
 
 > [!IMPORTANT]
-> 在插件页添加 **`github:forever-lwy/dsh-genui`** 即可安装预构建的 fork。安装步骤见[快速开始](#-快速开始)。
+> 安装 GenUI 时请使用完整 npm 包名 **`@changfenhuang/dsh-genui`**。安装步骤见[快速开始](#-快速开始)。
 
 例如当你询问「这个月订单表现如何？」，模型给出的回答不再只是一串文字，而是边打字边在正文中展开一张**可排序的数据面板**、一段**内嵌音视频**、一个**可拖拽调参的函数图像**、一组**即时判卷的测验**，或是一个**常驻的会话工作区**——文本与 UI 和谐共存，浑然一体。
 
@@ -91,7 +85,7 @@ https://github.com/user-attachments/assets/f5db33ec-7471-4d4a-a85b-79c9962ab4ef
 ### 1. 环境准备
 
 安装前请确认满足以下条件：
-- **DSH 版本**：当前针对 `0.2.2-rc.5` 构建与测试，宿主要求 Node.js >=24.9.0。渲染依赖新版 Markdown 围栏槽位；按本 fork 的约定，`engines.dsh` 仍固定为 `*`。
+- **DSH >=0.4.0-rc.2**
 - **pnpm 处于 PATH 中**：`dsh plugin` 底层依赖 pnpm。如尚未安装，请执行 `corepack enable` 或 `npm i -g pnpm`，之后**重新打开终端**，确认 `pnpm -v` 可正常输出。
 
 ### 2. 一键安装与激活
@@ -99,22 +93,22 @@ https://github.com/user-attachments/assets/f5db33ec-7471-4d4a-a85b-79c9962ab4ef
 在终端中执行以下命令（一键全自动拉取依赖）：
 
 ```sh
-# 安装预构建的 fork 到 DSH web profile
+# 安装并激活至 DSH web profile（公开包，无需登录 npm）
 dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 
 > [!TIP]
-> **仅作为依赖引入？** 若仅作为 Node 项目依赖引入而不注入 DSH 宿主，执行 `npm install github:forever-lwy/dsh-genui` 即可。
+
 
 ### 3. 60 秒验证
 
-1. 安装完成后刷新浏览器。宿主提示 `restart-required` 时再重启 DSH。
+1. 重启 DSH web 服务，并在浏览器中执行**硬刷新**（`Cmd + Shift + R` 或 `Ctrl + F5`）。
 2. 在 DSH 中开启一个**新会话**，发送以下指令：
    ```text
    用 dsh-ui 画一个带可排序服务表的统计看板。
    ```
 3. **预期效果**：回答中的代码块将实时转变为精美的交互式仪表盘，而非原样文本。
-4. **控制台激活检测**：打开浏览器开发者工具 Console，若看到输出 `[genui] client active; fence-channel=native`，说明客户端已成功激活。
+4. **控制台激活检测**：打开浏览器开发者工具 Console，若看到输出 `[genui] client active; fence-channel=dom`，说明客户端已成功激活。
 
 ---
 
@@ -122,7 +116,7 @@ dsh plugin --profile web add github:forever-lwy/dsh-genui
 > ### ⚠️ 安装避坑指南
 >
 > 1. **切勿使用 `link:` 安装刚 git clone 的目录**：
->    开发时在源码目录构建和测试，日常实例通过 dshmarket 安装本 fork 的预构建版本。
+>    纯 `link:` 不会自动安装 Mermaid、Three.js、React 等对等依赖，导致前端渲染报错。日常使用请走 npm 安装；仅本地源码开发时才使用 link（见[开发者指南](#-开发者指南)）。
 > 2. **从旧包名 `@omdsh-dev` 迁移**：
 >    若在 v0.9.2 之前使用过 GitHub 源或旧组织名安装，请执行：
 >    ```sh
@@ -139,10 +133,10 @@ dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 dsh-genui 核心能力矩阵
 ├── 🌊 1. 边流边渲染 (Streaming UI)
-├── 🎨 2. 30+ 丰富组件生态 (Components Matrix)
+├── 🎨 2. 66 种内置组件生态 (Components Matrix)
 ├── ⚡ 3. 本地优先即时交互 (Local-First Experience)
 ├── 🔄 4. 闭环事件回传系统 (Action Event-Loop)
-├── 📌 5. 常驻会话工作台 (Session Panel & Templates)
+├── 📌 5. 常驻会话工作台、我的工具与模板中心 (Session Panel, My Tools & Templates)
 └── 🛡️ 6. 安全沙箱与容错自愈 (Safety & Self-Healing)
 ```
 
@@ -150,10 +144,10 @@ dsh-genui 核心能力矩阵
 - **回答即界面**：组件内嵌在回复正文中，跟随模型 Token 流式吐出，边生成边即时挂载，**无需等待整段回复输出完毕**。
 - **零破坏降级**：若未安装或禁用插件，`dsh-ui` 围栏将退回为优雅的 Markdown 代码块，绝不破坏会话内容。
 
-### 2. 🎨 30+ 丰富组件生态 (Components Matrix)
-- **自由展示区（`visual`）**。模型可以在回复里排一张票、预览界面、画示意图，或做一个能直接操作的小工具。每块接收一段自包含的 HTML，可以内嵌 CSS、SVG 和 JavaScript。
+### 2. 🎨 66 种内置组件生态 (Components Matrix)
+- **自由展示区（`visual`）**。模型可以在回复里排一张票、预览界面、画示意图，或做一个能直接操作的小工具。每块接收一段自包含的 HTML，可以内嵌 CSS、SVG 和 JavaScript。提供两种可配置写法：**文件模式**（默认）通过 `write_visual_file` 工具把片段写入插件的可视化目录（≤1 MB，经插件路由实时读取，一张长海报可以不断开），并按内容生成不可变的版本化文件名——改图会写新文件，旧消息继续显示原版本；**内联模式**把片段直接写进围栏（≤12,000 字符）。也兼容同源文件引用 `src`。导出独立 HTML 时会尝试内嵌文件内容。创作规范见 [docs/visual-guide.md](docs/visual-guide.md)（吸收 Codex visualize 的思路并按本插件契约改写）。
   - 组件选集里的「印间」海报编辑器支持修改标题、切换配色和图案、调整线条密度，以及在编辑和预览之间切换。[组件选集](https://omdsh-dev.github.io/dsh-genui/anthology.html) · [原型源码](src/client/examples/poster-studio.ts)
-- **展示与排版**：包含指标卡（`stat`，支持 Hero 超大字号与微趋势线 Sparkline）、表格（`table`）、时间线（`timeline`）、代码对比（`diff`）、步骤条（`steps`）、文件树（`file-tree`，支持点击展开折叠）、提示卡（`callout`）、徽章（`badge`）等。
+- **展示与排版**：包含指标卡（`stat`，支持 Hero 超大字号与微趋势线 Sparkline）、表格（`table`）、时间线（`timeline`）、日程与甘特图（`schedule` / `gantt`）、代码对比（`diff`）、步骤条（`steps`）、文件树（`file-tree`，支持展开折叠与宿主侧栏打开文件）、Markdown 编辑器（`editor`）、社交帖预览（`x-post` / `linkedin-post`，支持绑定 `editor` 实时预览与一键复制）、提示卡（`callout`）、徽章（`badge`）等。
 - **内容字号**：卡片字号会随宿主「设置 → 外观 → 内容字号」增大；宿主设置为 17px 或更小时保留各组件原有字号。独立导出的 HTML 保留原有字号。
 - **高级表格**：
   - 点击表头**纯本地排序**（升序/降序/还原，支持千分位、百分比、货币及万/亿数值感知）；
@@ -166,27 +160,31 @@ dsh-genui 核心能力矩阵
 - **数学函数绘图 (`plot`)**：
   - 支持多曲线绘制（line / area / scatter），公式支持三角函数、对数、幂运算等；
   - **动态参数滑块**：拖动滑块前端毫秒级重绘，锁定 Y 轴，支持自动动画循环演示。
-- **Mermaid & 3D 场景**：支持流程图、序列图及轻量 3D 模型渲染，引擎按需异步加载。渲染完成的 Mermaid 图可点击打开原生对话框查看大图：滚轮缩放、拖拽平移、工具栏放大/缩小/重置，Esc、关闭按钮或点遮罩退出并把焦点放回图表。
+- **Mermaid、图表导出与 3D 场景**：支持流程图、序列图及轻量 3D 模型渲染，引擎按需异步加载。渲染完成的图表与 Mermaid 图支持点击放大查看（滚轮缩放、拖拽平移、键盘 Esc 返回）以及一键导出 **SVG / PNG**。
 - **原生多媒体**：支持浏览器可直达的音频（`audio`）与视频（`video`）嵌入播放，包含封面图、比例自适应及播放控制。
+- **二维码**：`qrcode` 在客户端把文本或 URL 绘制成 SVG 二维码。带 `scan` 时会话主人查看内容并允许生成链接。持码人打开链接后需要确认发送，消息才会作为用户消息进入会话。链接默认十分钟内可用一次，仅在允许重复投递时使用 `once: false`。宿主经反向代理或局域网地址访问时配置 `publicOrigin`；`localhost` 地址无法被手机访问。
 - **数学公式集成**：基于 KaTeX，支持行内公式 `$...$`、块级公式 `$$...$$`，支持矩阵与多行推导。
 
 ### 3. ⚡ 本地优先即时交互 (Local-First Experience)
 - **本地优先原则**：前端界面能够独立完成的操作（表格排序、过滤、内容展开/收起、标签切换、参数重绘、测验判题），**一律在浏览器本地即时完成**，绝不进行不必要的模型往返。
 - **测验与本地判卷 (`quiz` / `submit`)**：
-  - 单题测验点击即在本地判题、展示解析并支持重试；
-  - 多题问卷/表单可通过 `submit` 统一交卷，支持 `groups` 必填项控制与进度感知。
-- **状态持久化**：表单输入、单选多选与测验进度基于「会话 + 内容指纹」自动存入缓存（LRU 200 块），刷新页面或重开会话无缝恢复。
+  - 单题测验点击即在本地判题、展示解析、持久化作答并支持重试与「让 AI 讲解错题」；
+  - 多题测验自动汇总得分，支持「只重做错题」与「全部重置」；多题问卷/表单可通过 `submit` 统一交卷，支持 `groups` 必填项控制与进度感知。
+- **状态持久化与带状态续聊**：表单输入、单选多选、测验作答与 `visual` 本地状态基于「会话 + 内容指纹」（或显式 `stateId`）自动存入缓存（LRU 200 块），刷新页面或重开会话无缝恢复；支持在面板「`⋯`」菜单使用「带当前状态继续对话」或卡片「针对此卡微调」一键把当前脱敏状态带入下一轮。
 
 ### 4. 🔄 闭环事件回传系统 (Action Event-Loop)
 - **真实动作闭环**：当按钮或表单带上 `action` 字段时，用户的点击或提交会即时组装为结构化事件回传给大模型，触发下一轮智能分析。
 - **诚实交互设计**：未声明 `action` 的按钮自动渲染为禁用态，杜绝“看起来可点但无反应”的假交互；点击有效按钮触发即刻给予视觉反馈。
 - **智能防抖**：按钮与切换项单次手势单次发送，连续滑块拖动自动开启尾沿防抖，仅回传最终停顿值。
 
-### 5. 📌 常驻会话工作台 (Session Panel & Templates)
-- **常驻 Dock 面板**：支持通过 `/panel` 指令或 `panel: true` 将 UI 固化在输入框上方；支持鼠标拖拽边框调整高度；支持 `append: true` 增量追加标签页。
-- **模板中心与成就系统**：
-  - **模板中心**：点击 Dock 顶部的「模板」即可预览 11 类典型业务场景模板，一键插词唤起模型；
-  - **探索成就**：内置 12 项探索趣味成就，本地计数记录使用足迹。
+### 5. 📌 常驻会话工作台、我的工具与模板中心 (Session Panel, My Tools & Templates)
+- **常驻 Dock 面板与斜杠直达**：支持通过 `/panel` 指令或 `panel: true` 将 UI 固化在输入框上方；支持鼠标拖拽边框调整高度与 `append: true` / `patch` 增量更新；新增 `/panel tools`、`/panel templates` 以及 `/panel tool <名称>`（唯一命中直开工具，多命中自动带词检索）。
+- **我的工具、模板中心与成就系统（面板右上角 `⋯` 菜单）**：
+  - **我的工具**：任意卡片或面板均可「收藏为工具」并在打开后支持「更新当前工具」或「另存为新工具」，跨会话持久化独立状态，支持搜索、重命名、导入/导出 `.genui.json` 与独立 `.html`，删除后提供 5 秒「撤销」恢复；
+  - 新版沿用已有工具库，首次成功保存变更时建立独立副本。降级后仍可打开旧版工具库，两版之后的编辑各自保留。
+  - 下载文件默认不含自定义图表保存的状态。需要保留时，在卡片导出菜单中勾选「附带自定义图表状态」，仅对本次导出有效。分享前请检查文件内容。备份时请一并保留图表目录，旧消息可能仍在引用历史文件。
+  - **模板中心**：提供 **7 大分类 / 21 个精选模板**（覆盖仪表盘、表格对比、diff、流程/日程/甘特、ECharts/函数绘图、交互表单/草稿编辑器、测验、自由展示区与社交帖），支持实时交互预览与一键插词唤起模型；
+  - **探索成就**：内置探索趣味成就，本地计数记录使用足迹。
 
 ### 6. 🛡️ 安全沙箱与容错自愈 (Safety & Self-Healing)
 - GenUI 会校验组件字段。`visual` 的内容和脚本在与聊天页面隔离的浏览器沙箱中运行。GenUI 禁止索取密码、API Key 等敏感凭据，原生密码输入框始终打码且不持久化。
@@ -250,18 +248,18 @@ sequenceDiagram
     autonumber
     actor User as 用户
     participant Host as DSH 宿主 / 大模型
-    participant DOM as 原生 Markdown 围栏槽位
+    participant DOM as DSH 对话 DOM
     participant GenUI as GenUI 客户端渲染器
     participant Assets as 动态资产服务 (ECharts/Three)
 
     User->>Host: 提问（例如："分析近期订单趋势"）
     Host-->>DOM: 流式输出 Markdown 正文与 ```dsh-ui 围栏
-    DOM->>GenUI: 传入围栏语言、正文和流式状态
+    DOM->>GenUI: 捕获围栏节点并进行白名单结构规范化
     alt 依赖重型图表引擎
         GenUI->>Assets: 动态按需加载引擎脚本
         Assets-->>GenUI: 注入完成
     end
-    GenUI->>DOM: 在宿主 React 树内返回组件，实时流式上屏
+    GenUI->>DOM: 原地挂载独立 React 组件树，实时流式上屏
     opt 本地即时交互
         User->>GenUI: 点击表单排序 / 拖动函数滑块 / 答题判卷
         GenUI-->>User: 毫秒级即时前端重绘与状态持久化
@@ -282,13 +280,15 @@ sequenceDiagram
 
 ## 🧑‍💻 开发者指南
 
-### 本地构建与检查
+### 本地开发联调（Link 模式）
 
 ```sh
-git clone --branch master https://github.com/forever-lwy/dsh-genui.git
+git clone https://github.com/omdsh-dev/dsh-genui.git
 cd dsh-genui
-pnpm install --frozen-lockfile
-pnpm run check
+pnpm install
+
+# 本地联调构建并软链至 DSH
+dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 
 ### 常用命令
@@ -296,7 +296,12 @@ pnpm run check
 ```sh
 pnpm run check           # 类型检查 + 单元测试 + 构建
 pnpm run test            # 运行 Vitest 测试套件
-pnpm run check:host-api dsh-v0.2.2-rc.5  # Current host API, full suite and build
+pnpm run check:host-api dsh-v0.2.1-rc.3  # 检查保留的 rc.3 宿主公开接口
+pnpm run check:host-api dsh-v0.2.1-rc.4  # 检查此前的 rc.4 公开接口
+pnpm run check:host-api dsh-v0.2.1-rc.5  # 检查此前的 rc.5 接口、完整测试与构建
+pnpm run check:host-api dsh-v0.2.2-rc.1  # 检查较早的 0.2.2 RC 接口、完整测试与构建
+pnpm run check:host-api dsh-v0.2.2-rc.5  # 检查当前 RC 接口、完整测试与构建
+pnpm run check:host-api dsh-v0.2.2-alpha.2  # 检查受支持的 npm alpha 接口、完整测试与构建
 node scripts/verify-pack.mjs --keep  # 生成并打包校验 tarball
 ```
 
@@ -304,7 +309,9 @@ Windows CI 校验检出后的 `SKILL.md` 文档头和示例，并执行 `npm pac
 
 ### 端到端 E2E 验证
 
-CI 核对精确的 `0.2.2-rc.5` 公开接口、原生围栏浏览器渲染和安装包 Gallery／Map 链路。标签触发的发版流程构建、测试源码，再发布预构建 `release` 分支。浏览器中的模型动作使用官方本地回放。
+CI 与发布任务通过 `scripts/prepare-published-host.mjs` 从 npm 安装精确的 `0.2.2-rc.5` 和 `0.2.2-alpha.2`，在独立 Web 配置中验收插件安装包。设置 `DSH_HOST_LAYOUT=registry` 和精确的 `DSH_HOST_VERSION`，并使用脚本返回的 `DSH_ROOT`、`DSH_BIN`。脚本根据宿主发布清单固定 Cordis 依赖版本。图片集合、计算字段和 Linux 地图验收使用官方本地回放。源码宿主继续固定到官方标签，第三方侧栏接入在 `0.2.1-rc.3` 上验收。
+
+本分支通过版本标签自动构建、测试与发布。
 
 - **视觉回归 E2E（无需模型 API Key）**：
   ```sh
@@ -319,20 +326,59 @@ CI 核对精确的 `0.2.2-rc.5` 公开接口、原生围栏浏览器渲染和安
 
 ### 进阶配置项
 
+从 0.20 起，使用统计**默认开启**。主人首次打开页面或升级时会看到一次说明，可当场关闭，也可到 **设置 → GenUI → 向开发者发送使用统计** 随时关闭，立即生效。旧宿主也可从 **GenUI 面板 → 成就** 找到同一个开关。保留旧版明确关闭或仅本机统计的选择。仅发送每日分类计数、随机安装标识、系统类型和插件版本，开发者保留 90 天。不发送对话、表单值或文件。可查看、导出或清除近 30 天的本机统计。详见[取数与隐私说明](docs/usage.md)。
+
+从 0.21 起，分类计数还包括安装来源和卡片使用结果。不上传安装路径、仓库地址、复制内容或测验答案。
+
 若需自定义插件行为，可在用户 profile 的 `cordis.patch.yml` 中调整：
 
 ```yaml
 - id: genui
-  name: '@forever-lwy/dsh-genui'
+  name: '@changfenhuang/dsh-genui'
   config:
     renderUiTool: false   # 关闭额外注入的 render_ui 工具调用，仅保留正文 dsh-ui 围栏与 panel
     fenceFeedback: false  # 关闭模型生成失败时的同回合自动 steer 纠错
-    fenceSection: full    # 可选 full（默认）、minimal 或 false
+    fenceSection: full    # 可选 full（默认）、minimal、strict 或 false
+    skillMode: full       # 可选 full（默认）或 compact（常用组件速查，低频组件按需读取完整 SKILL.md）
+    customPrompt: ''      # 可选的自定义提示词（最多 1200 字符），也可在设置页编辑
+    promptMode: append    # append（默认）追加在内置段后；override 整段替换
+    publicOrigin: ''      # 可选，qrcode 扫码链接使用的公网或局域网源地址（如 https://dsh.example.com）
+    qrScanTtlMs: 600000   # 可选，qrcode 扫码确认链接有效期（毫秒，默认 10 分钟）
+    baseUrl: ''           # 可选，本插件根相对地址（assets 与 /api/genui/*）的前缀
+    visualMode: file      # file（默认）：用 write_visual_file 写成不可变的版本化文件并按名引用；inline：直接内联 html
+    visualDir: ''         # 空 = ~/.dsh/dsh-genui/visuals；支持 ~、绝对路径或相对 DSH_HOME 的路径
 ```
 
-围栏提示词可在插件设置页调整。默认的 `full` 优先使用 Markdown，仅在交互、数值趋势、结构关系、视觉比较或明确要求时使用组件。`minimal` 只给出围栏语法和参考入口。`false` 关闭围栏指导，已有围栏和 Panel 仍可渲染。
+在 DSH 0.3+ 中，上述字段也可从 **设置 → GenUI** 图形化编辑（宿主 `settings.section` + `configForms`）：页面通过宿主配置编辑器保存，所有字段均为 volatile，改动无需重启 DSH 即可生效。
 
-模型通过 `genui_docs` 按需读取当前版本的组件字段，通过当前会话可用的 `skill` 加载布局指引。工具视图里缺少 `genui_docs` 时，启用的围栏或渲染工具会收到精简字段参考。
+`baseUrl` 为本插件用到的所有根相对地址加前缀（`/plugins/@changfenhuang/dsh-genui/assets/*`、`/plugins/@changfenhuang/dsh-genui/visual/*`、`/api/genui/usage`、`/api/genui/qr/mint`）。留空（默认）保持现状。相对值（`ws-1`，不带前导斜杠）在浏览器按 `document.baseURI` 解析，带路径前缀的网关自动继承前缀；以 `/` 开头的值会被拒绝，因为它会锚到 origin 根并静默丢掉前缀。绝对 http(s) 值原样使用，并同时作为宿主为 `qrcode` `scan` 生成的扫码链接前缀，该链接上优先于 `publicOrigin`——宿主无法解析相对值，因此带前缀部署下的扫码需要绝对 `baseUrl`。既不是 http(s) URL 也不是纯路径前缀的值（`javascript:`、`data:`、带凭据、query、fragment）一律拒绝：mint 路由返回 HTTP 400；浏览器只告警并保持不带前缀的地址，因为客户端抛错会打断资源加载与渲染。浏览器端经宿主 `configForms` 服务读取该字段，绑定生效前发出的请求仍是根相对路径；没有 `configForms` 的宿主与独立导出页不会应用前缀。前缀变更时，GenUI 作废旧用量状态与待发送计数、重读统计偏好，并用新地址重试仍在加载中且失败的引擎请求；已显示源码的 Mermaid 卡片也会重新尝试渲染。文档基址本身已带前缀时用 `.`，即直接继承文档基址。`baseUrl` 只能在 `cordis.patch.yml` 中配置，设置页不提供该项。
+
+`fenceSection` 同时控制围栏提示的详略与使用倾向：
+
+| 档位 | 行为 |
+| --- | --- |
+| `full`（默认） | 提供语法和基本规则，主动用组件呈现共同维度的比较、数值趋势、流程依赖和用户交互，无需用户每次提醒。 |
+| `minimal` | 只保留围栏示例和加载 GenUI Skill 的要求，使用倾向由用户指令决定。 |
+| `strict` | 流程、链路、架构、状态、对比取舍、方案、排查诊断、指标趋势等可图形化逻辑默认 MUST 出 `dsh-ui` 围栏，并给出内容类型 → 推荐组件映射；仅一句话事实、闲聊、用户明确要求纯文字等真正例外用纯文字，不设每条必须出卡或组件数量配额。 |
+| `false` | 不注册 `genui:fence` 提示段。 |
+
+`skillMode` 选择技能加载器读取的内置 `genui` 技能正文。`full`（默认）保留完整参考；`compact` 加载 [SKILL.compact.md](./SKILL.compact.md)，提供常用布局、数据展示、图表、表单和交互规则的速查；高级/低频组件、`Computed` 以及完整的 `visual`/`echart`/`mermaid` 约束会提示模型按需从技能的 `resourceBase` 读取完整 `SKILL.md`。精简版为 8,482 字符，完整版为 46,208 字符（均含 frontmatter）；用到速查中省略的细节时，模型需要额外读取一次完整说明。`skillMode` 不改变围栏能渲染的内容，不改变 `genui:fence`，也不会改写用户安装的 `genui` 技能。DSH 0.3+ 下切换后在下一次技能读取时生效，无需重启。
+
+如果选择精简后仍读到完整版，请检查项目或个人技能目录中是否已有同名 `genui` 技能。它们优先于内置技能，包括 `scripts/install.sh` 同步到个人目录的副本。
+
+`customPrompt`（最多 1200 字符）默认（`promptMode: append`）追加在 `genui:fence` 段之后，设为 `override` 时整段替换该段；`fenceSection: false` 时自定义提示词不注入。GenUI 的 fence + reference 两段合计始终不超过 3400 字符预算：`append` 模式下超出的自定义文本会按剩余空间裁剪，设置页实时显示字数与当前档位余量并阻止超限保存。
+
+规则强度按 [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) 区分：合法 JSON、当前字段规范及用户明确的语言与呈现要求属于 MUST；`full` 对比较、趋势、流程依赖和交互使用合适 UI 属于 SHOULD，可因场景合理取舍；card 容器属于 MAY。`full` 不按要点条数或回答长度触发，没有组件数量配额；普通解释和短清单默认正文。档位调整提示倾向，不保证固定触发率。
+
+正文内联内容用围栏，工具结果区域的独立 UI 用 `render_ui`，持续更新的会话面板用 `panel:true`。围栏和工具都支持交互状态保存，按呈现位置选择。`card` 是可选容器，不默认套卡片不等于不用 GenUI。
+
+长表格只在单元格中保留短语，把解释写进正文。可按独立主题拆成多份分别校验，相互引用的控件和提交按钮留在同一份内。`validate_dsh_ui` 的 `spec` 接受 JSON 文本或对象。若外层工具参数的 JSON 损坏，提供方可能在调用工具前就报 `MALFORMED_RESPONSE` 并中止回合。此时可缩小单次请求后重试。
+
+Skill 是否可用按当前 Agent 的工具视图判断，支持预设提供的工具，不要求存在全局 `skill`。可见工具必须符合 Skill 加载接口，且 `genui` 允许模型调用。技能已包含当前字段时，不再注入组件参考，追加用户偏好也不会触发整份参考。
+
+如果本地同名 `genui` 技能版本较旧，插件先为围栏规则和自定义提示词预留空间，再用 `genui:reference` 补充缺失或变化的字段说明。剩余空间不足时，插件改用精简示例和校验提示。当前系统字段优先于旧技能中的字段。插件不会改写用户的技能文件。自定义提示词中的 `{{fieldId}}` 会按原文传给模型。
+
+没有兼容的加载工具或允许模型调用的 GenUI 技能时，围栏指导开启或 `render_ui` 可用时，提供精简字段速查。`fenceSection: false` 关闭围栏指导；围栏指导和 `render_ui` 都关闭时，不注入参考。这些设置不禁用围栏渲染或 Panel。dsh-go 的 `genui:native` 提示段及工具定义独立计算提示与 Token 消耗。实际生成 UI 时加载完整技能仍会消耗上下文；此次移除的是无条件重复注入，并非让技能加载免费。
 
 ---
 
@@ -352,7 +398,7 @@ GenUI 可在 provider 明确提供的 sidechat surface 上渲染已结算的 `ds
 <summary><strong>Q: 为什么生成的 dsh-ui 仍然显示为普通代码块？</strong></summary>
 
 1. 打开浏览器开发者工具（F12），切换到 Console 面板；
-2. 检索是否有 `[genui] client active; fence-channel=native` 日志：
+2. 检索是否有 `[genui] client active; fence-channel=dom` 日志：
    - **若没有**：说明客户端 Bundle 尚未被 DSH 宿主激活。请检查 `dsh plugin list` 确认插件已正确安装，并尝试重启 DSH web 与硬刷新浏览器；
    - **若已有**：检查模型输出的代码块标签是否准确为 `dsh-ui`，且内容为合法的 JSON。
 </details>
@@ -366,7 +412,7 @@ DSH 的插件管理需要调用宿主系统的 `pnpm`。请在系统终端执行
 <details>
 <summary><strong>Q: npm install 返回 404？</strong></summary>
 
-在 dshmarket 刷新后可查看本 fork 的发布版本。
+
 </details>
 
 <details>
@@ -374,7 +420,7 @@ DSH 的插件管理需要调用宿主系统的 `pnpm`。请在系统终端执行
 
 图形重型引擎采用按需加载机制（首次使用时通过插件内置的静态路由拉取）。请先硬刷新网页（`Cmd + Shift + R`）；如果仍失败，可尝试重新安装插件：
 ```sh
-dsh plugin --profile web remove @forever-lwy/dsh-genui
+dsh plugin --profile web remove @changfenhuang/dsh-genui
 dsh plugin --profile web add github:forever-lwy/dsh-genui
 ```
 </details>
@@ -382,7 +428,7 @@ dsh plugin --profile web add github:forever-lwy/dsh-genui
 <details>
 <summary><strong>Q: 渲染 dsh-ui 时界面出现白屏？</strong></summary>
 
-当前版本使用 DSH `0.2.2-rc.5` 的原生 Markdown 围栏槽位，请先升级宿主，再更新本插件。
+本分支要求 DSH `>=0.4.0-rc.2`。
 </details>
 
 ---
@@ -400,6 +446,7 @@ dsh plugin --profile web add github:forever-lwy/dsh-genui
 
 ## 🔗 链接与致谢
 
+- [🎨 一起来美化 dsh-genui！征集组件设计、样式灵感和 PR](https://github.com/omdsh-dev/dsh-genui/discussions/510)
 - [Linux.do 社区讨论](https://linux.do)
 - 欢迎访问 [在线产品站](https://omdsh-dev.github.io/dsh-genui/) 体验更多特性
 

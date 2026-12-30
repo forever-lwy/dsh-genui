@@ -1,3 +1,4 @@
+import { track } from './usage.ts'
 /**
  * /panel slash command + the default panel spec.
  *
@@ -17,8 +18,12 @@
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { extractActionError, isPromiseLike, normalizeActionResult, type GenuiActionResult } from './action-context.ts'
+import { GENUI_NATIVE_TYPES } from './genui-runtime/schema.ts'
 import type { GenuiSpec } from './spec.ts'
-import { requestPanelExpand, setLocalPanel } from './panel-store.ts'
+import { getPanelSpec, requestPanelDrawer, requestPanelExpand, setLocalPanel, setPanelNotice } from './panel-store.ts'
+import { listSavedTools, type SavedGenuiTool } from './tool-store.ts'
+import { summarizeSpecComponents } from './state-summary.ts'
 import { t } from './i18n/index.ts'
 
 type PanelInputTriggerSource = InputTriggerSource & {
@@ -29,46 +34,60 @@ type PanelInputTriggerSource = InputTriggerSource & {
   ) => Promise<ReturnType<typeof panelClaim> | undefined>
 }
 
-/**
- * Default panel content published by `/panel`: the component overview.
- *
- * Built PER CALL so the panel opens in whatever language is active now,
- * rather than the one that happened to be active at module load.
- */
+// Derive totals and membership from the same set the parser accepts. A new
+// type stays discoverable in Advanced until it gets a more specific group.
+const PANEL_GROUPS = [
+  ['single', 'text button link badge stat progress divider avatar spacer icon arrow'],
+  ['composite', 'row col grid card list tabs accordion hero blocks carousel popover'],
+  ['data', 'table chart echart plot callout steps timeline keyvalue diff json code gantt schedule entity-card'],
+  ['interactive', 'input checkbox select radio switch textarea slider choices date-picker segmented-control submit copy editor quiz'],
+  ['media', 'image image-group compare audio video qrcode svg x-post linkedin-post'],
+] as const
+
 export function defaultPanelSpec(): GenuiSpec {
+  const remaining = new Set(GENUI_NATIVE_TYPES)
+  function group(key: typeof PANEL_GROUPS[number][0] | 'advanced', types: string[]) {
+    return { title: t(`panel.default.group.${key}`, { count: types.length }), desc: types.join(' ') }
+  }
+  const groups = PANEL_GROUPS.map(([key, members]) => group(key, members.split(' ').filter(type => remaining.delete(type))))
+  groups.push(group('advanced', [...remaining]))
   return {
     title: t('panel.title.default'),
     items: [
-      { type: 'text', size: 'h3', content: t('panel.default.heading') },
+      { type: 'text', size: 'h3', content: t('panel.default.heading', { count: GENUI_NATIVE_TYPES.size }) },
       { type: 'text', size: 'muted', content: t('panel.default.subtitle') },
-      {
-        type: 'grid', cols: 4, items: [
-          { type: 'stat', label: t('panel.default.stat.components'), value: '38' },
-          { type: 'stat', label: t('panel.default.stat.single'), value: '12' },
-          { type: 'stat', label: t('panel.default.stat.composite'), value: '8' },
-          { type: 'stat', label: t('panel.default.stat.advanced'), value: '18' },
-        ],
-      },
-      {
-        type: 'list', items: [
-          { title: t('panel.default.group.single'), desc: 'text button input select checkbox link badge stat progress divider avatar spacer' },
-          { title: t('panel.default.group.composite'), desc: 'row col grid card list table chart tabs' },
-          { title: t('panel.default.group.data'), desc: 'plot callout steps keyvalue diff json code' },
-          { title: t('panel.default.group.interactive'), desc: 'radio switch textarea accordion copy' },
-          { title: t('panel.default.group.advanced'), desc: 'mermaid scene3d timeline file-tree breadcrumb' },
-          { title: t('panel.default.group.teaching'), desc: 'quiz' },
-        ],
-      },
-      { type: 'callout', tone: 'info', title: t('panel.default.callout.title'), content: t('panel.default.callout.body') },
+      { type: 'list', items: groups },
+      { type: 'text', size: 'muted', content: t('panel.default.callout.body') },
     ],
   }
 }
 
+function findSavedToolMatches(keyword: string): readonly SavedGenuiTool[] {
+  const q = keyword.trim().toLowerCase()
+  const all = listSavedTools()
+  if (q === '') return all
+  const exact = all.filter(tool => tool.name.trim().toLowerCase() === q)
+  if (exact.length === 1) return exact
+  return all.filter(tool => {
+    const components = summarizeSpecComponents(tool.artifact.spec).join(' ').toLowerCase()
+    return tool.name.toLowerCase().includes(q)
+      || (tool.artifact.spec.title ?? '').toLowerCase().includes(q)
+      || components.includes(q)
+  })
+}
+
+function ensurePanelHasSpec(sessionId: string): void {
+  if (getPanelSpec(sessionId) === null) {
+    setLocalPanel(sessionId, defaultPanelSpec())
+  }
+}
+
 /** Shared command application: apply the local override (default panel +
- * expand, or clear). The override is the fold base and shields against every
- * replay at/below the highest message seq seen so far; the next later real
- * tool/fence operation replaces or merges into it as usual. */
+ * expand, clear, or direct drawer/tool routing). The override is the fold base
+ * and shields against every replay at/below the highest message seq seen so
+ * far; the next later real tool/fence operation replaces or merges into it. */
 function applyPanelCommand(sessionId: string, args: string): void {
+  setPanelNotice(sessionId, null)
   const cmd = args.trim().toLowerCase()
   if (cmd === 'clear' || cmd === 'off' || cmd === 'close') {
     setLocalPanel(sessionId, null)
@@ -78,6 +97,62 @@ function applyPanelCommand(sessionId: string, args: string): void {
   requestPanelExpand(sessionId)
 }
 
+export type SendPanelInstruction = (
+  sessionId: SessionId,
+  instruction: string,
+) => void | GenuiActionResult | Promise<GenuiActionResult>
+
+function reportPanelInstructionResult(
+  sessionId: SessionId,
+  instruction: string,
+  sendInstruction: SendPanelInstruction,
+  result: GenuiActionResult,
+): void {
+  if (result.status === 'sent') {
+    setPanelNotice(sessionId, null)
+    return
+  }
+  const message = result.status === 'unavailable'
+    ? t('panel.instruction.unavailable')
+    : result.error !== undefined
+      ? t('panel.instruction.failedWithReason', { reason: result.error })
+      : t('panel.instruction.failed')
+  setPanelNotice(sessionId, {
+    kind: 'error',
+    message,
+    retry: () => dispatchPanelInstruction(sessionId, instruction, sendInstruction),
+  })
+}
+
+function dispatchPanelInstruction(
+  sessionId: SessionId,
+  instruction: string,
+  sendInstruction: SendPanelInstruction,
+): Promise<void> {
+  try {
+    const raw = sendInstruction(sessionId, instruction)
+    if (isPromiseLike<GenuiActionResult>(raw)) {
+      return Promise.resolve(raw).then(
+        result => reportPanelInstructionResult(sessionId, instruction, sendInstruction, normalizeActionResult(result)),
+        err => reportPanelInstructionResult(sessionId, instruction, sendInstruction, {
+          status: 'failed',
+          ...(extractActionError(err) === undefined ? {} : { error: extractActionError(err)! }),
+        }),
+      )
+    }
+    if (raw !== undefined) {
+      reportPanelInstructionResult(sessionId, instruction, sendInstruction, normalizeActionResult(raw))
+    }
+  } catch (err) {
+    const error = extractActionError(err)
+    reportPanelInstructionResult(sessionId, instruction, sendInstruction, {
+      status: 'failed',
+      ...(error === undefined ? {} : { error }),
+    })
+  }
+  return Promise.resolve()
+}
+
 /**
  * Build the command claim for one session (span CAS is handled by the input).
  * `sendInstruction` relays a /panel instruction to the model when the user
@@ -85,22 +160,49 @@ function applyPanelCommand(sessionId: string, args: string): void {
  * swallowed (the draft is cleared on submit) and the panel would never leave
  * its default content.
  */
-function panelClaim(sessionId: SessionId, sendInstruction: (sessionId: SessionId, instruction: string) => void) {
+function panelClaim(sessionId: SessionId, sendInstruction: SendPanelInstruction) {
   return {
     name: 'panel',
     token: '/panel',
     hint: t('panel.cmd.hint'),
     submit: async (args: string, _actx: ClientContext) => {
       const instruction = args.trim()
-      if (instruction === '' ) {
+      if (instruction === '') {
+        track('panel.command')
         applyPanelCommand(sessionId, '')
       } else if (/^(clear|off|close)$/i.test(instruction)) {
+        track('panel.clear')
         applyPanelCommand(sessionId, instruction)
+      } else if (/^templates$/i.test(instruction)) {
+        setPanelNotice(sessionId, null)
+        ensurePanelHasSpec(sessionId)
+        requestPanelDrawer(sessionId, 'templates')
+        track('template.open')
+      } else if (/^tools?$/i.test(instruction)) {
+        setPanelNotice(sessionId, null)
+        ensurePanelHasSpec(sessionId)
+        requestPanelDrawer(sessionId, 'tools', '')
+        track('panel.tools_open')
+      } else if (/^tools?\s+(.+)$/i.test(instruction)) {
+        const keyword = instruction.replace(/^tools?\s+/i, '').trim()
+        setPanelNotice(sessionId, null)
+        const matches = findSavedToolMatches(keyword)
+        if (matches.length === 1) {
+          const tool = matches[0]!
+          setLocalPanel(sessionId, tool.artifact.spec, { toolId: tool.id })
+          requestPanelExpand(sessionId)
+          track('tool.open')
+        } else {
+          ensurePanelHasSpec(sessionId)
+          requestPanelDrawer(sessionId, 'tools', keyword)
+          track('panel.tools_open')
+        }
       } else {
+        track('panel.instruction')
         // Instructed panel: show the default spec instantly for feedback,
         // then let the model replace it with the requested content.
         applyPanelCommand(sessionId, '')
-        sendInstruction(sessionId, instruction)
+        void dispatchPanelInstruction(sessionId, instruction, sendInstruction)
       }
       // Success clears the draft without sending a message (the dock itself
       // is the feedback); no `text` so the input shows no notice either.
@@ -116,7 +218,7 @@ function panelClaim(sessionId: SessionId, sendInstruction: (sessionId: SessionId
  * works without opening the menu (leading-token adjudication), and it also
  * catches `/panel clear` style args.
  */
-export function createPanelSlashSource(sendInstruction: (sessionId: SessionId, instruction: string) => void): PanelInputTriggerSource {
+export function createPanelSlashSource(sendInstruction: SendPanelInstruction): PanelInputTriggerSource {
   const source: PanelInputTriggerSource = {
     trigger: '/',
     name: 'genui',

@@ -1,4 +1,4 @@
-/** Real rc.5 HOC dispatch and Chromium; no running DSH or provider credentials. */
+/** Real 0.4.0-rc.2 HOC dispatch and Chromium; no running DSH or provider credentials. */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -18,11 +18,19 @@ const server = await createServer({ root, configFile: false,
       response.setHeader('content-type', 'application/octet-stream')
       response.end(await readFile(resolve(root, 'lib/assets/standalone-runtime.js')))
     })
+    instance.middlewares.use('/__host-primitives.js', async (_request, response) => {
+      response.setHeader('content-type', 'application/javascript')
+      response.end(await readFile(require.resolve('@deepseek-ai/dsh-client-ui-primitives/client')))
+    })
+    instance.middlewares.use('/__host-slots.js', async (_request, response) => {
+      response.setHeader('content-type', 'application/javascript')
+      response.end(await readFile(require.resolve('@deepseek-ai/dsh-client-ui-slots/client')))
+    })
     instance.middlewares.use('/__host-renderer.js', async (_request, response) => {
       response.setHeader('content-type', 'application/javascript'); response.end(await readFile(renderer))
     })
   } }],
-  resolve: { dedupe: ['react', 'react-dom'] },
+  resolve: { alias: { '@deepseek-ai/dsh-client-ui-primitives': resolve(root, 'tests/browser/host-primitives.ts') }, dedupe: ['react', 'react-dom'] },
   optimizeDeps: { entries: ['tests/browser/native-fence.html'] },
   server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/.e2e-artifacts/**'] } },
 })
@@ -35,6 +43,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 } })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('pageerror', error => console.error(error.message))
   await page.goto(`http://127.0.0.1:${address.port}/tests/browser/native-fence.html`)
   await page.getByRole('textbox').waitFor()
   await page.getByRole('textbox').fill('Keep this while streaming')
@@ -141,10 +150,10 @@ try {
   await page.locator('[data-action="save"]').click()
   assert.deepEqual(await page.evaluate(() => window.fixture.settingsWrites), [{ op: 'set', path: ['fenceSection'], value: false }])
   assert.deepEqual(errors, [])
-  await writeFile(resolve(out, 'results.json'), JSON.stringify({ host: '0.2.2-rc.5', passed: [
+  await writeFile(resolve(out, 'results.json'), JSON.stringify({ host: '0.2.2-0.4.0-rc.2', passed: [
     'real host HOC dispatch', 'streaming input retention', 'session action routing', 'ordinary JSON fallback',
     'invalid fence diagnostic', 'settled panel publication', 'SVG', 'HTML iframe', 'plugin unload', 'settled tail preservation', 'image dialog and focus return', 'mobile image visibility', 'X and LinkedIn previews', 'save disabled fence mode', 'schedule and Gantt layout', 'local visual interactions',
     'disabled drawing scripts', 'offline visual permissions', 'disabled drawings', 'copy feedback and unmount',
   ] }, null, 2) + '\n')
-  console.log('PASS: 20 native fence and settings checks in Chromium with the published DSH rc.5 renderer')
+  console.log('PASS: 20 native fence and settings checks in Chromium with the published DSH 0.4.0-rc.2 renderer')
 } finally { await browser?.close(); await server.close() }

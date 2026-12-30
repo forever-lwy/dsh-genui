@@ -24,15 +24,22 @@
  * @module conditions
  */
 import type { GenuiNode, GenuiWhen, GenuiSpec } from './spec.ts'
-import { isTableDetailReachable, tableRowsForDetails } from './table-details.ts'
+import { isTableRowDetailReachable, tableRowsForDetails } from './table-details.ts'
 import { walkGenuiNodes } from './walk-spec.ts'
 import { GENUI_LIMITS } from './genui-runtime/index.ts'
+import { collectPlotParams } from './plot-params.ts'
+
+/** 最大组合条件嵌套深度（0 为顶层原子条件，最多允许 3 层嵌套）。 */
+export const MAX_WHEN_DEPTH = 3
+/** 单个 when/enableWhen 允许包含的原子条件上限。 */
+export const MAX_WHEN_ATOMS = 8
 
 /** The slice of block state a condition can read. */
 export interface ConditionState {
   fields: Readonly<Record<string, string>>
   answers: Readonly<Record<string, string>>
   multiAnswers: Readonly<Record<string, string[]>>
+  computed?: Readonly<Record<string, number>>
   conditionHidden?: ReadonlySet<string>
 }
 
@@ -43,7 +50,13 @@ function readValue(field: string, state: ConditionState): string | readonly stri
   if (inFields !== undefined) return inFields
   const multi = Object.hasOwn(state.multiAnswers, field) ? state.multiAnswers[field] : undefined
   if (multi !== undefined) return multi
-  return Object.hasOwn(state.answers, field) ? state.answers[field] : undefined
+  const inAnswers = Object.hasOwn(state.answers, field) ? state.answers[field] : undefined
+  if (inAnswers !== undefined) return inAnswers
+  if (state.computed !== undefined && Object.hasOwn(state.computed, field)) {
+    const computedValue = state.computed[field]
+    if (computedValue !== undefined && Number.isFinite(computedValue)) return String(computedValue)
+  }
+  return undefined
 }
 
 function asNumbers(left: unknown, right: unknown): [number, number] | undefined {
@@ -60,13 +73,60 @@ function isBlank(value: string | readonly string[] | undefined): boolean {
   return value.length === 0
 }
 
-/**
- * Evaluate one condition against block state.
- * @param when - the condition carried by a node.
- * @param state - current field/answer state.
- * @returns true when the node should render.
- */
-export function evaluateWhen(when: GenuiWhen, state: ConditionState): boolean {
+/** 递归提取条件树中引用的全部字段名与诊断路径。 */
+export function extractWhenFields(
+  when: GenuiWhen,
+  basePath = 'when',
+  depth = 0,
+): Array<{ field: string; path: string }> {
+  if (depth > MAX_WHEN_DEPTH + 1 || when === null || typeof when !== 'object') return []
+  if ('and' in when && Array.isArray(when.and)) {
+    return when.and.flatMap((child, index) => extractWhenFields(child, `${basePath}.and[${index}]`, depth + 1))
+  }
+  if ('all' in when && Array.isArray(when.all)) {
+    return when.all.flatMap((child, index) => extractWhenFields(child, `${basePath}.all[${index}]`, depth + 1))
+  }
+  if ('or' in when && Array.isArray(when.or)) {
+    return when.or.flatMap((child, index) => extractWhenFields(child, `${basePath}.or[${index}]`, depth + 1))
+  }
+  if ('any' in when && Array.isArray(when.any)) {
+    return when.any.flatMap((child, index) => extractWhenFields(child, `${basePath}.any[${index}]`, depth + 1))
+  }
+  if ('not' in when && when.not !== null && typeof when.not === 'object') {
+    return extractWhenFields(when.not, `${basePath}.not`, depth + 1)
+  }
+  if ('field' in when && typeof when.field === 'string') {
+    return [{ field: when.field, path: `${basePath}.field` }]
+  }
+  return []
+}
+
+function evaluateWhenNode(
+  when: GenuiWhen,
+  state: ConditionState,
+  depth: number,
+  budget: { atoms: number },
+): boolean {
+  if (depth > MAX_WHEN_DEPTH || when === null || typeof when !== 'object') return false
+  if ('and' in when && Array.isArray(when.and)) {
+    return when.and.length > 0 && when.and.every(child => evaluateWhenNode(child, state, depth + 1, budget))
+  }
+  if ('all' in when && Array.isArray(when.all)) {
+    return when.all.length > 0 && when.all.every(child => evaluateWhenNode(child, state, depth + 1, budget))
+  }
+  if ('or' in when && Array.isArray(when.or)) {
+    return when.or.length > 0 && when.or.some(child => evaluateWhenNode(child, state, depth + 1, budget))
+  }
+  if ('any' in when && Array.isArray(when.any)) {
+    return when.any.length > 0 && when.any.some(child => evaluateWhenNode(child, state, depth + 1, budget))
+  }
+  if ('not' in when && when.not !== null && typeof when.not === 'object') {
+    return !evaluateWhenNode(when.not, state, depth + 1, budget)
+  }
+  if (!('field' in when) || typeof when.field !== 'string') return false
+  budget.atoms += 1
+  if (budget.atoms > MAX_WHEN_ATOMS) return false
+
   const actual = readValue(when.field, state)
 
   switch (when.op) {
@@ -115,6 +175,16 @@ export function evaluateWhen(when: GenuiWhen, state: ConditionState): boolean {
   }
 }
 
+/**
+ * Evaluate one condition (atomic or compound and/or/not) against block state.
+ * @param when - the condition carried by a node.
+ * @param state - current field/answer/computed state.
+ * @returns true when the node should render.
+ */
+export function evaluateWhen(when: GenuiWhen, state: ConditionState): boolean {
+  return evaluateWhenNode(when, state, 0, { atoms: 0 })
+}
+
 /** A node that can carry an identity a submit collects by. */
 interface ConditionNode {
   type?: unknown
@@ -142,49 +212,57 @@ export function collectHiddenKeys(items: unknown, state: ConditionState): Readon
   const collectPass = (conditionHidden: ReadonlySet<string>): Set<string> => {
     const found = new Set<string>()
     const passState = { ...state, conditionHidden }
-    const walk = (nodes: GenuiNode[], depth: number): void => {
+    const walk = (nodes: GenuiNode[], basePath: string, depth: number): void => {
+      nodes.forEach((node, index) => visit(node, `${basePath}[${index}]`, depth))
+    }
+    const visit = (node: GenuiNode, nodePath: string, depth: number): void => {
       if (depth > GENUI_LIMITS.maxDepth) return
-      nodes.forEach(node => {
-        const visible = node.when === undefined || evaluateWhen(node.when, passState)
-        if (!visible) {
-          const key = ownKey(node)
-          if (key !== undefined) found.add(key)
-          // A found container hides every real GenUI field beneath it.
-          collectKeys(node, found)
-          return
-        }
-        if (depth >= GENUI_LIMITS.maxDepth) return
-        switch (node.type) {
-          case 'row':
-          case 'col':
-          case 'grid':
-          case 'card':
-            walk(node.items, depth + 1)
-            break
-          case 'carousel':
-            walk(node.items.slice(0, GENUI_LIMITS.maxCarouselItems), depth + 1)
-            break
-          case 'tabs':
-            node.tabs.forEach(tab => walk(tab.items, depth + 1))
-            break
-          case 'accordion':
-            node.items.forEach(item => walk(item.items, depth + 1))
-            break
-          case 'list':
-            node.items.forEach(item => {
-              if (item !== null && typeof item === 'object' && 'type' in item) walk([item as GenuiNode], depth + 1)
+      const visible = node.when === undefined || evaluateWhen(node.when, passState)
+      if (!visible) {
+        const key = ownKey(node)
+        if (key !== undefined) found.add(key)
+        // A found container hides every real GenUI field beneath it.
+        collectKeys(node, found, nodePath)
+        return
+      }
+      if (depth >= GENUI_LIMITS.maxDepth) return
+      switch (node.type) {
+        case 'row':
+        case 'col':
+        case 'grid':
+        case 'card':
+          walk(node.items, `${nodePath}.items`, depth + 1)
+          break
+        case 'carousel':
+          walk(node.items.slice(0, GENUI_LIMITS.maxCarouselItems), `${nodePath}.items`, depth + 1)
+          break
+        case 'tabs':
+          node.tabs.forEach((tab, tabIndex) => walk(tab.items, `${nodePath}.tabs[${tabIndex}].items`, depth + 1))
+          break
+        case 'accordion':
+          node.items.forEach((item, itemIndex) => walk(item.items, `${nodePath}.items[${itemIndex}].items`, depth + 1))
+          break
+        case 'list':
+          node.items.forEach((item, itemIndex) => {
+            if (item !== null && typeof item === 'object' && 'type' in item) {
+              visit(item as GenuiNode, `${nodePath}.items[${itemIndex}]`, depth + 1)
+            }
+          })
+          break
+        case 'table':
+          if (Array.isArray(node.details)) {
+            const rows = tableRowsForDetails(node)
+            node.details.slice(0, rows.length).forEach((detail, rowIndex) => {
+              if (detail !== null && isTableRowDetailReachable(rows, rowIndex, node.types)) {
+                walk(detail, `${nodePath}.details[${rowIndex}]`, depth + 1)
+              }
             })
-            break
-          case 'table':
-            node.details?.slice(0, tableRowsForDetails(node).length).forEach((detail, rowIndex) => {
-              if (detail !== null && isTableDetailReachable(node, rowIndex)) walk(detail, depth + 1)
-            })
-            break
-        }
-      })
+          }
+          break
+      }
     }
 
-    walk(items as GenuiNode[], 0)
+    walk(items as GenuiNode[], 'items', 0)
     return found
   }
 
@@ -206,10 +284,21 @@ export function collectHiddenKeys(items: unknown, state: ConditionState): Readon
   return conservativeHidden
 }
 
-/** Add only real GenUI field ids/groups, keeping diagram-internal node ids out. */
-function collectKeys(value: GenuiNode, into: Set<string>): void {
-  walkGenuiNodes({ items: [value] } as GenuiSpec, node => {
+/** Add only real GenUI field ids/groups (plus derived plot param keys), keeping diagram-internal node ids out. */
+export function collectNodeKeys(value: GenuiNode, into: Set<string>, basePath = 'items[0]'): void {
+  walkGenuiNodes({ items: [value] } as GenuiSpec, (node, relPath) => {
+    const fullPath = relPath.startsWith('items[0]') ? `${basePath}${relPath.slice('items[0]'.length)}` : relPath
     if ('id' in node && typeof node.id === 'string') into.add(node.id)
     if ('group' in node && typeof node.group === 'string') into.add(node.group)
+    if (node.type === 'quiz' && node.id === undefined) into.add(fullPath)
+    if (node.type === 'plot') {
+      for (const param of collectPlotParams(node, fullPath)) {
+        into.add(param.key)
+      }
+    }
   })
+}
+
+function collectKeys(value: GenuiNode, into: Set<string>, basePath: string): void {
+  collectNodeKeys(value, into, basePath)
 }

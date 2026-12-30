@@ -1,5 +1,14 @@
 /** Browser API polyfills for the test environment. */
+import katex from 'katex'
 import { setLocale } from '../src/client/i18n/index.ts'
+
+// Preload the KaTeX render surface for synchronous inline-math unit tests;
+// dedicated lazy-loading tests clear `window.__GenuiAssets__` explicitly.
+if (typeof window !== 'undefined') {
+  const win = window as unknown as { __GenuiAssets__?: Record<string, unknown> }
+  const assets = win.__GenuiAssets__ ?? (win.__GenuiAssets__ = {})
+  if (assets.katex === undefined) assets.katex = { render: katex.render }
+}
 
 // Locale pin: jsdom reports an English navigator, so the renderer would
 // default to `en`. The suite's existing expectations were written against the
@@ -20,7 +29,7 @@ if (typeof globalThis.requestAnimationFrame !== 'function') {
 // jsdom lacks PointerEvent: the panel resize drag and pointer interactions
 // in general rely on it. A MouseEvent subclass carries pointerId/pointerType
 // so fireEvent.pointerDown/pointerMove/pointerUp behave like the browser.
-if (typeof window.PointerEvent === 'undefined') {
+if (typeof window !== 'undefined' && typeof window.PointerEvent === 'undefined') {
   class PointerEventPolyfill extends MouseEvent {
     readonly pointerId: number
     readonly pointerType: string

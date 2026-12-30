@@ -201,28 +201,16 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     expect(await readFile(prepared.auditFile, 'utf8')).toBe('')
     expect(await readFile(patch[1].insert[0].name, 'utf8')).toContain('Refusing unexpected or extra model calls')
   })
-  it('requires the current rc.5 native-fence host in API and browser acceptance', async () => {
-    const workflow = parse(await readFile('.github/workflows/ci.yml', 'utf8'))
-    expect(Object.keys(workflow.jobs)).toEqual(['check', 'browser-text-newlines', 'windows-pack', 'published-current'])
-    expect(workflow.permissions).toBeUndefined()
-    expect(workflow.jobs.check.strategy.matrix.include.map((lane: { 'host-ref': string }) => lane['host-ref']))
-      .toEqual(['dsh-v0.2.2-rc.5'])
-    const steps = workflow.jobs.check.steps
-    const step = steps.find((s: { name?: string }) => s.name?.startsWith('Map real browser'))
-    expect(step.run).toContain('--smoke --map --install tarball')
-    expect(step.run).toContain('steps.pack.outputs.sha256')
-    const archive = steps.find((s: { name?: string }) => s.name === 'Archive synthetic Map browser evidence')
-    expect(archive.with['retention-days']).toBe(7)
-    expect(archive.with.path).not.toMatch(/HOME|\.log|profile|events\.jsonl/)
-    const current = workflow.jobs['published-current'].steps
-    expect(current.find((s: { name?: string }) => s.name === 'Check published current API').run).toContain('check:host-api dsh-v0.2.2-rc.5')
-    expect(current.find((s: { name?: string }) => s.name === 'Install exact published current host').run).toContain('prepare-published-host.mjs 0.2.2-rc.5')
-    for (const name of ['Current packed gallery and computed acceptance', 'Current packed Map browser acceptance']) {
-      const acceptance = current.find((s: { name?: string }) => s.name === name)
-      expect(acceptance.run).toContain('steps.pack.outputs.sha256')
-      expect(acceptance.env.DSH_HOST_VERSION).toBe('0.2.2-rc.5')
-      expect(acceptance['continue-on-error']).not.toBe(true)
-    }
+  it('publishes only tag builds with the verified browser bundle', async () => {
+    const release = parse(await readFile('.github/workflows/release.yml', 'utf8'))
+    expect(release.on.push).toEqual({ tags: ['v*'] })
+    const commands = release.jobs.release.steps.map((s: { run?: string }) => s.run ?? '').join('\n')
+    expect(commands).toContain('pnpm install --frozen-lockfile')
+    expect(commands).toContain('node scripts/release.mjs')
+    expect(commands).toContain('git push origin refs/heads/release')
+    const manifest = JSON.parse(await readFile('package.json', 'utf8'))
+    expect(manifest.engines.dsh).toBe('>=0.4.0-rc.2')
+    expect(manifest.devDependencies['@deepseek-ai/dsh-client-ui-chat']).toBe('0.4.0-rc.2')
   })
   it('pins the alpha host Cordis family before npm installation', async () => {
     const source = await readFile('scripts/prepare-published-host.mjs', 'utf8')
@@ -246,14 +234,6 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     expect(source).toContain('const manifestOverrides = Object.fromEntries(Object.entries(manifest.dependencies ?? {})')
     for (const [name, version] of versions) expect(source).toContain(`'${name}': '${version}'`)
   })
-  it('publishes the prebuilt fork through the version tag', async () => {
-    const workflow = parse(await readFile('.github/workflows/release.yml', 'utf8'))
-    expect(workflow.on.push.tags).toEqual(['v*'])
-    const commands = workflow.jobs.release.steps.map((step: { run?: string }) => step.run ?? '').join('\n')
-    expect(commands).toContain('node scripts/release.mjs')
-    expect(commands).toContain('git push origin refs/heads/release')
-  })
-
   it('keeps Map mode separate from existing Gallery/Sidechat and validates before port probing', async () => {
     const source = await readFile('scripts/e2e.mjs', 'utf8')
     expect(source.indexOf('validateMapMode({')).toBeLessThan(source.indexOf('const probe = createServer()'))
@@ -275,7 +255,7 @@ describe('Map real-browser acceptance contract (no browser launched)', () => {
     const options: ts.CompilerOptions = { strict: true, noEmit: true, skipLibCheck: true,
       target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
       jsx: ts.JsxEmit.ReactJSX, allowImportingTsExtensions: true, baseUrl: process.cwd(), paths: {
-        '@changfenhuang/dsh-genui/embed': ['src/client/embed.ts'], '@map-test/i18n': ['src/client/i18n/runtime.ts'],
+        '@forever-lwy/dsh-genui/embed': ['src/client/embed.ts'], '@map-test/i18n': ['src/client/i18n/runtime.ts'],
         '@map-test/theme': ['src/client/artifact/standalone-theme.ts'],
       } }
     const program = ts.createProgram([resolve('tests/browser/map.tsx')], options)

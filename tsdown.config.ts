@@ -41,6 +41,7 @@ function cssModulesPlugin(): NonNullable<UserConfig['plugins']>[number] {
   return {
     name: 'dsh-css-modules-inline',
     resolveId(source: string, importer: string | undefined) {
+      if (source === 'virtual:genui-register-style') return resolvePath(PROJECT_ROOT, 'src/client/register-style.ts')
       if (!source.endsWith('.module.css')) return null
       // The bundle builds straight from src, so the importer's directory is
       // always the source tree — no lib/types backtracking needed.
@@ -66,17 +67,10 @@ function cssModulesPlugin(): NonNullable<UserConfig['plugins']>[number] {
         .map(([local, exp]) => [local, exp.name] as const)
         .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
       const classMap = Object.fromEntries(entries)
-      const tagId = `${ID}/${basename(fileId)}`
+      // Share the registration code across all styles in each browser bundle.
       return [
-        `const css = ${JSON.stringify(code.toString())};`,
-        `const tagId = ${JSON.stringify(tagId)};`,
-        `if (typeof document !== 'undefined' && document.querySelector('style[data-plugin-css=' + JSON.stringify(tagId) + ']') === null) {`,
-        `  const tag = document.createElement('style');`,
-        `  tag.dataset.plugin = ${JSON.stringify(ID)};`,
-        '  tag.dataset.pluginCss = tagId;',
-        '  tag.textContent = css;',
-        '  document.head.appendChild(tag);',
-        '}',
+        "import { registerStyle } from 'virtual:genui-register-style';",
+        `registerStyle(${JSON.stringify(basename(fileId))}, ${JSON.stringify(code.toString())});`,
         `export default ${JSON.stringify(classMap)};`,
       ].join('\n')
     },
@@ -206,13 +200,16 @@ function standaloneAliasPlugin(): NonNullable<UserConfig['plugins']>[number] {
   const standaloneAdapterPath = resolvePath(PROJECT_ROOT, 'src/client/standalone/primitive-adapter.tsx')
   const assetLoaderPath = resolvePath(PROJECT_ROOT, 'src/client/asset-loader.ts')
   const standaloneAssetLoaderPath = resolvePath(PROJECT_ROOT, 'src/client/standalone/asset-loader.ts')
+  const visualFileLoaderPath = resolvePath(PROJECT_ROOT, 'src/client/visual-file.ts')
+  const standaloneVisualFileLoaderPath = resolvePath(PROJECT_ROOT, 'src/client/standalone/visual-file.ts')
   return {
     name: 'dsh-genui-standalone-primitives',
     resolveId(source: string, importer: string | undefined) {
       if (importer === undefined) return null
       const resolved = resolvePath(dirname(importer), source)
       if (resolved === adapterPath) return standaloneAdapterPath
-      return resolved === assetLoaderPath ? standaloneAssetLoaderPath : null
+      if (resolved === assetLoaderPath) return standaloneAssetLoaderPath
+      return resolved === visualFileLoaderPath ? standaloneVisualFileLoaderPath : null
     },
   }
 }
@@ -224,7 +221,8 @@ function standaloneKatexCssPlugin(): NonNullable<UserConfig['plugins']>[number] 
   return {
     name: 'dsh-genui-standalone-katex',
     resolveId(source: string, importer: string | undefined) {
-      if (importer !== undefined && resolvePath(dirname(importer), source) === sourcePath) return virtualId
+      const resolved = importer !== undefined ? resolvePath(dirname(importer), source) : resolvePath(PROJECT_ROOT, source)
+      if (resolved === sourcePath) return virtualId
       return null
     },
     async load(id: string) {
@@ -256,7 +254,16 @@ function standaloneKatexCssPlugin(): NonNullable<UserConfig['plugins']>[number] 
         const font = await readFile(fontPath)
         css = css.replaceAll(dependency.placeholder, `data:font/woff2;base64,${font.toString('base64')}`)
       }
-      return `const style = document.createElement('style'); style.dataset.genuiStandaloneKatex = ''; style.textContent = ${JSON.stringify(css)}; document.head.appendChild(style);`
+      return [
+        `if (!document.querySelector('style[data-genui-standalone-katex]')) {`,
+        `  const style = document.createElement('style');`,
+        `  style.dataset.genuiStandaloneKatex = '';`,
+        `  style.textContent = ${JSON.stringify(css)};`,
+        `  document.head.appendChild(style);`,
+        `}`,
+        `const win = globalThis;`,
+        `(win.__GenuiAssets__ ?? (win.__GenuiAssets__ = {})).katexStyle = true;`,
+      ].join('\n')
     },
   }
 }
@@ -314,7 +321,7 @@ const standaloneConfig: UserConfig = {
     'import.meta.env.MODE': JSON.stringify(process.env.NODE_ENV ?? 'production'),
     'import.meta.env': JSON.stringify({ MODE: process.env.NODE_ENV ?? 'production' }),
   },
-  plugins: [standaloneAliasPlugin(), twitterTextPlugin(), cssModulesPlugin(), standaloneKatexCssPlugin()],
+  plugins: [standaloneAliasPlugin(), twitterTextPlugin(), cssModulesPlugin()],
   outputOptions: { entryFileNames: '[name].js', codeSplitting: false },
 }
 
@@ -327,7 +334,7 @@ const standaloneConfig: UserConfig = {
  * main client bundle never contains either engine, so the eager download
  * drops from ~9 MB to the small renderer core.
  */
-function assetConfig(name: 'mermaid' | 'three' | 'echarts' | 'echarts-core' | 'echarts-full' | 'icons' | 'maplibre', entry: string): UserConfig {
+function assetConfig(name: 'mermaid' | 'three' | 'echarts' | 'echarts-core' | 'echarts-full' | 'icons' | 'maplibre' | 'katex' | 'katex-style', entry: string): UserConfig {
   return {
     name: `${ID}/assets/${name}`,
     entry: { [`assets/${name}`]: entry },
@@ -349,7 +356,7 @@ function assetConfig(name: 'mermaid' | 'three' | 'echarts' | 'echarts-core' | 'e
       // The IIFE has no module URL. Every mount supplies our embedded worker Blob URL.
       ...(name === 'maplibre' ? { 'import.meta.url': 'undefined' } : {}),
     },
-    plugins: [purityGate(), maplibreResourcesPlugin()],
+    plugins: [purityGate(), maplibreResourcesPlugin(), ...(name === 'katex-style' ? [standaloneKatexCssPlugin()] : [])],
     outputOptions: {
       entryFileNames: '[name].js',
     },
@@ -366,6 +373,8 @@ const libConfig: UserConfig = {
   target: 'es2024',
   fixedExtension: false,
   dts: false,
+  // Use the browser build’s minifier for the published Node entry, too.
+  minify: true,
   // Keep the output name aligned with the package's root export.
   outputOptions: { entryFileNames: '[name].js' },
   // The native projection (dsh-go) counts X posts with twitter-text too: bundle
@@ -380,6 +389,16 @@ const libConfig: UserConfig = {
 
 export default [
   libConfig,
+  // Node cannot strip TypeScript in installed node_modules. Build the offline
+  // reader/collector separately so importing GenUI never starts the CLI.
+  {
+    name: 'genui-usage',
+    entry: { 'genui-usage': 'scripts/genui-usage.mjs' },
+    outDir: 'lib', platform: 'node', format: ['esm'], target: 'es2024',
+    clean: false, dts: false, fixedExtension: false,
+    minify: true,
+    outputOptions: { entryFileNames: '[name].js' },
+  } satisfies UserConfig,
   clientConfig,
   standaloneConfig,
   assetConfig('mermaid', 'src/client/asset-mermaid.ts'),
@@ -390,4 +409,6 @@ export default [
   // Full 749-glyph icon catalogue (~1 MB of path data): fetched once, only
   // when a spec names a glyph outside the 64 inlined in icon-data.ts.
   assetConfig('icons', 'src/client/icons/asset-icons.ts'),
+  assetConfig('katex', 'src/client/asset-katex.ts'),
+  assetConfig('katex-style', 'src/client/standalone/katex-style.ts'),
 ]

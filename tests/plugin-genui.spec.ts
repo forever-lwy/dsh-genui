@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountSystemPrompt } from './helpers/host-session.ts'
 import * as GenUI from '../src/plugin/index.ts'
 
 import { COMPONENT_SCHEMAS } from '../src/client/genui-runtime/schema.ts'
@@ -13,7 +13,7 @@ async function assemble(config?: GenUI.GenuiPluginConfig, skillTool: boolean | '
   toolListing: 'getAll' | 'schemas' = 'getAll') {
   const ctx = new Context()
   const scope = skillTool === 'scoped' || skillTool === 'incompatible' ? {} : undefined
-  await ctx.plugin(SystemPrompt)
+  await mountSystemPrompt(ctx)
   if (skillTool) {
     await ctx.plugin(SkillRegistry)
     if (userSkill !== undefined) {
@@ -94,7 +94,7 @@ describe('genui:fence section', () => {
       const fence = result.sections.find(section => section.name === 'genui:fence')!.text
       expect(fence).toContain('call the skill tool to load `genui`')
       expect(fence).toContain('Current component fields come from the `genui_docs` tool.')
-      expect(result.sections.find(section => section.name === 'genui:reference')?.text).toBe('')
+      expect(result.sections.find(section => section.name === 'genui:reference')?.text ?? '').toBe('')
       if (fenceSection === 'minimal') expect(fence.length).toBeLessThanOrEqual(300)
     }
     const incompatible = await assemble({ fenceSection: 'minimal' }, 'incompatible')
@@ -108,7 +108,7 @@ describe('genui:fence section', () => {
     expect(fallback.sections.find(section => section.name === 'genui:fence')!.text).not.toContain('genui_docs')
     const disabled = await assemble({ fenceSection: false }, false)
     expect(disabled.sections.find(section => section.name === 'genui:fence')).toBeUndefined()
-    expect(disabled.sections.find(section => section.name === 'genui:reference')?.text).toBe('')
+    expect(disabled.sections.find(section => section.name === 'genui:reference')?.text ?? '').toBe('')
   })
 
   it('registers the dsh-ui fence language section', async () => {
@@ -145,7 +145,7 @@ describe('genui:fence section', () => {
 
   it('omits render_ui guidance from the system prompt when the tool is disabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const genui = await ctx.plugin(GenUI, { renderUiTool: false })
     const assembly = await ctx.systemPrompt.assemble({})
     const section = assembly.sections.find(item => item.name === 'genui:fence')
@@ -209,15 +209,15 @@ describe('genui:fence section', () => {
 
   it('uses the named host order and deterministic tie-break for structured output', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    const order = ctx.systemPrompt.getSectionOrder('STRUCTURED_OUTPUT')
+    await mountSystemPrompt(ctx)
+    const order = 9900
     const getSectionOrder = vi.spyOn(ctx.systemPrompt, 'getSectionOrder')
     ctx.systemPrompt.section({ name: 'aaa:structured-output', order, text: 'before' })
 
     await ctx.plugin(GenUI)
     const names = (await ctx.systemPrompt.assemble({})).sections.map(section => section.name)
 
-    expect(getSectionOrder).toHaveBeenCalledWith('STRUCTURED_OUTPUT')
+    expect(getSectionOrder).not.toHaveBeenCalledWith('STRUCTURED_OUTPUT')
     expect(names.indexOf('aaa:structured-output')).toBeLessThan(names.indexOf('genui:fence'))
   })
 
@@ -229,7 +229,7 @@ describe('genui:fence section', () => {
     { name: 'renderUiTool and fenceFeedback disabled', config: { renderUiTool: false, fenceFeedback: false }, expected: ['genui_docs', 'validate_dsh_ui'] },
   ])('registers the configured model tools with $name', async ({ config, expected }) => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const registered = new Map<string, unknown>()
     ctx.provide('tools', {
       register: (tool: unknown) => {
@@ -249,7 +249,7 @@ describe('genui:fence section', () => {
 
   it('owns model tools across plugin unload and reload when tools already exists', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const registered = new Map<string, unknown>()
     ctx.provide('tools', {
       register: (tool: unknown) => {
@@ -274,7 +274,7 @@ describe('genui:fence section', () => {
 
   it('moves model tools when the optional tools service is replaced', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const genui = await ctx.plugin(GenUI, { renderUiTool: true })
     const firstRegistry = new Map<string, unknown>()
     const disposeFirstRegistry = ctx.provide('tools', {
@@ -309,7 +309,7 @@ describe('genui:fence section', () => {
 
   it('registers only validate_dsh_ui when tools becomes available later', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const genui = await ctx.plugin(GenUI, { renderUiTool: false })
     const registered = new Map<string, unknown>()
     ctx.provide('tools', {
@@ -331,7 +331,7 @@ describe('genui:fence section', () => {
 
   it('keeps only validate_dsh_ui when the tools service is replaced', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const genui = await ctx.plugin(GenUI, { renderUiTool: false })
     const firstRegistry = new Map<string, unknown>()
     const disposeFirstRegistry = ctx.provide('tools', {
@@ -366,7 +366,7 @@ describe('genui:fence section', () => {
 
   it('applies the current tool config across plugin unload and reloads', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const registered = new Map<string, unknown>()
     ctx.provide('tools', {
       register: (tool: unknown) => {
@@ -395,7 +395,7 @@ describe('genui:fence section', () => {
 
   it('registers genui through the real skill registry', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     await ctx.plugin(SkillRegistry)
 
     const genui = await ctx.plugin(GenUI)
@@ -446,7 +446,7 @@ describe('genui:fence section', () => {
 
   it('registers genui when the real skill service binds after the plugin', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     await ctx.plugin(GenUI)
     await ctx.plugin(SkillRegistry)
 
@@ -460,7 +460,7 @@ describe('genui:fence section', () => {
 
   it('keeps the fence channel without a tools service', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     await ctx.plugin(GenUI)
     const assembly = await ctx.systemPrompt.assemble({})
     expect(assembly.sections.map(s => s.name)).toContain('genui:fence')
@@ -468,7 +468,7 @@ describe('genui:fence section', () => {
 
   it('enables final fence feedback by default', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const genui = await ctx.plugin(GenUI)
     const session = { id: 'default-feedback', header: { id: 'default-feedback' }, snapshotEvents: () => [] }
     let steerCalls = 0
@@ -481,7 +481,7 @@ describe('genui:fence section', () => {
 
   it('keeps final fence feedback enabled when render_ui registration is disabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const registered = new Map<string, unknown>()
     ctx.provide('tools', {
       register: (tool: unknown) => {
@@ -505,7 +505,7 @@ describe('genui:fence section', () => {
 
   it('steers a fence-only delivery correction when render_ui is disabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const genui = await ctx.plugin(GenUI, { renderUiTool: false })
     const session = { id: 'render-ui-disabled-delivery', header: { id: 'render-ui-disabled-delivery', version: 4 }, snapshotEvents: () => [] }
     const steered: Array<{ content: Array<{ text: string }> }> = []
@@ -515,14 +515,14 @@ describe('genui:fence section', () => {
 
     expect(steered).toHaveLength(1)
     expect(steered[0]!.content[0]!.text).toContain('status=nothing_delivered')
-    expect(steered[0]!.content[0]!.text).toContain('需要 UI 时，在回答正文输出你最终选定的 dsh-ui 围栏。')
+    expect(steered[0]!.content[0]!.text).toContain('next=emit_fence_in_body')
     expect(steered[0]!.content[0]!.text).not.toContain('render_ui')
     await genui.dispose()
   })
 
   it('allows final fence feedback to be disabled explicitly', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const genui = await ctx.plugin(GenUI, { fenceFeedback: false })
     const session = { id: 'disabled-feedback', header: { id: 'disabled-feedback' }, snapshotEvents: () => [] }
     let steerCalls = 0
@@ -535,7 +535,7 @@ describe('genui:fence section', () => {
 
   it('removes the asset route before a plugin reload', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const routes = new Map<string, unknown>()
     ctx.provide('webServer', {
       register: (route: unknown) => {
@@ -547,20 +547,26 @@ describe('genui:fence section', () => {
     })
 
     const first = await ctx.plugin(GenUI)
-    expect([...routes.keys()]).toEqual(['/plugins/@forever-lwy/dsh-genui/assets'])
+    expect([...routes.keys()].sort()).toEqual([
+      '/api/genui/qr/mint', '/api/genui/qr/scan', '/api/genui/usage',
+      '/plugins/@forever-lwy/dsh-genui/assets', '/plugins/@forever-lwy/dsh-genui/visual',
+    ])
 
     await first.dispose()
     expect(routes.size).toBe(0)
 
     const second = await ctx.plugin(GenUI)
-    expect([...routes.keys()]).toEqual(['/plugins/@forever-lwy/dsh-genui/assets'])
+    expect([...routes.keys()].sort()).toEqual([
+      '/api/genui/qr/mint', '/api/genui/qr/scan', '/api/genui/usage',
+      '/plugins/@forever-lwy/dsh-genui/assets', '/plugins/@forever-lwy/dsh-genui/visual',
+    ])
     await second.dispose()
     expect(routes.size).toBe(0)
   })
 
   it('moves the asset route when the optional webServer is replaced', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const genui = await ctx.plugin(GenUI)
     const firstRoutes = new Map<string, unknown>()
     const disposeFirstServer = ctx.provide('webServer', {

@@ -2,9 +2,9 @@
  * The recursive render dispatcher: maps the white-listed GenuiNode union to
  * concrete components. Leaf cases render inline; compound families live in
  * the sibling block modules. Depth-guarded against pathological specs.
- * @module @changfenhuang/dsh-genui/client/blocks/render-node
+ * @module @forever-lwy/dsh-genui/client/blocks/render-node
  */
-import { cloneElement, isValidElement, type ReactNode, useEffect, useState, type CSSProperties } from 'react'
+import { cloneElement, isValidElement, createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { nodeInlineStyle } from '../theme.ts'
 import css from '../GenuiBlock.module.css'
 import { GENUI_LIMITS } from '../genui-runtime/index.ts'
@@ -13,7 +13,7 @@ import { evaluateWhen } from '../conditions.ts'
 import { classifyLinkTarget } from '../file-link.ts'
 import { FileLink } from '../file-link-context.tsx'
 import { t } from '../i18n/index.ts'
-import type { GenuiList, GenuiNode } from '../spec.ts'
+import type { GenuiList, GenuiNode, GenuiTable } from '../spec.ts'
 import type { AnswersState, GenuiBlockProps } from './state.ts'
 import { AudioNode, avatarColor, ClickFeedbackButton, VideoNode } from './basic.tsx'
 import { ChartNode, TableNode } from './charts.tsx'
@@ -27,6 +27,7 @@ import {
 } from './advanced.tsx'
 import { DiagramNode } from './diagram/index.tsx'
 import { ImageNode } from './image.tsx'
+import { QrcodeNode } from './qrcode.tsx'
 import { CarouselNode } from './carousel.tsx'
 import { ImageGroupNode } from './image-group.tsx'
 import { CompareNode } from './compare.tsx'
@@ -191,10 +192,66 @@ function listItemText(item: GenuiList['items'][number]): string {
   return `${item.title} ${item.desc ?? ''}`
 }
 
-function boundField(answers: AnswersState | undefined, id: string | undefined): string | undefined {
-  if (id === undefined) return undefined
-  if (answers?.fields === undefined || !Object.hasOwn(answers.fields, id)) return undefined
-  const value = answers?.fields[id]
+interface TableDetailContextValue {
+  onAction: GenuiBlockProps['onAction'] | undefined
+  answers: AnswersState | undefined
+}
+
+const TableDetailRenderContext = createContext<TableDetailContextValue>({
+  onAction: undefined,
+  answers: undefined,
+})
+
+function TableDetailContent({ items, detailIndex, depth, path }: {
+  items: NonNullable<GenuiTable['details']>[number] & object[]
+  detailIndex: number
+  depth: number
+  path: string
+}) {
+  const { onAction, answers } = useContext(TableDetailRenderContext)
+  return (
+    <>
+      {items.map((child, i) => renderNode(child, i, onAction, depth + 1, answers, `${path}.details[${detailIndex}][${i}]`))}
+    </>
+  )
+}
+
+function TableWithDetails({ node, filterValue, sortValue, onAction, depth, answers, path }: {
+  node: GenuiTable
+  filterValue: string | undefined
+  sortValue: string | undefined
+  onAction: GenuiBlockProps['onAction'] | undefined
+  depth: number
+  answers: AnswersState | undefined
+  path: string
+}) {
+  const renderDetail = useCallback(
+    (items: NonNullable<GenuiTable['details']>[number] & object[], detailIndex: number) => (
+      <TableDetailContent items={items} detailIndex={detailIndex} depth={depth} path={path} />
+    ),
+    [depth, path],
+  )
+  const ctxValue = useMemo(() => ({ onAction, answers }), [onAction, answers])
+  return (
+    <TableDetailRenderContext.Provider value={ctxValue}>
+      <TableNode
+        node={node}
+        filterValue={filterValue}
+        selection={boundField(answers, node.id)}
+        setField={answers?.setField}
+        setViewFocus={answers?.setViewFocus}
+        sortValue={sortValue}
+        renderDetail={renderDetail}
+      />
+    </TableDetailRenderContext.Provider>
+  )
+}
+
+export function boundField(answers: AnswersState | undefined, id: string | undefined): string | undefined {
+  if (id === undefined || answers === undefined) return undefined
+  if (answers.hidden.has(id) || answers.secretFields.has(id)) return undefined
+  if (!Object.hasOwn(answers.fields, id)) return undefined
+  const value = answers.fields[id]
   return value === undefined || value === '' ? undefined : value
 }
 
@@ -306,7 +363,7 @@ function renderNodeBody(
   if (depth > GENUI_LIMITS.maxDepth) return null
 
   switch (node.type) {
-    case 'map': return <MapNode key={JSON.stringify([path, node.id, answers?.round ?? 0])} node={node} answers={answers} />
+    case 'map': return <MapNode key={JSON.stringify([path, answers?.round ?? 0])} node={node} answers={answers} />
     case 'text': {
       const size = node.size ?? 'body'
       // `align` is canonical; legacy `center: true` maps to the center class.
@@ -348,8 +405,14 @@ function renderNodeBody(
       )
     }
     case 'grid': {
+      const pairedStats = node.cols === 2 && node.items.every(item => item.type === 'stat' && (item.span ?? 1) === 1)
       return (
-        <div key={key} className={css.grid} style={{ gridTemplateColumns: `repeat(${Math.max(1, node.cols)}, minmax(0, 1fr))` }}>
+        <div
+          key={key}
+          className={css.grid}
+          data-stat-pairs={pairedStats || undefined}
+          style={{ gridTemplateColumns: `repeat(${Math.max(1, node.cols)}, minmax(0, 1fr))` }}
+        >
           {/* `span` is the bento primitive: a child can occupy several columns,
               so one wide hero card can sit next to two narrow ones. */}
           {node.items.map((c, i) => {
@@ -391,6 +454,7 @@ function renderNodeBody(
         <div
           key={key}
           className={`${css.card}${toneClass}${node.flat === true ? ` ${css.cardFlat}` : ''}`}
+          data-genui-card=""
           style={accentStyle}
         >
           {node.eyebrow !== undefined && <div className={css.cardEyebrow}>{renderInline(node.eyebrow)}</div>}
@@ -442,11 +506,12 @@ function renderNodeBody(
     case 'editor': return <EditorNode key={JSON.stringify([path, node.id])} node={node} answers={answers} />
     case 'entity-card': return <EntityCardNode key={key} node={node} onAction={onAction} />
     case 'popover': return <PopoverNode key={key} node={node} />
-    case 'x-post': return <XPostNode key={key} node={node} />
-    case 'linkedin-post': return <LinkedInPostNode key={JSON.stringify([path, node.device ?? 'desktop'])} node={node} />
+    case 'x-post': return <XPostNode key={key} node={node} answers={answers} />
+    case 'linkedin-post': return <LinkedInPostNode key={JSON.stringify([path, node.device ?? 'desktop'])} node={node} answers={answers} />
     case 'compare': return <CompareNode key={key} node={node} />
     case 'choices': return <ChoicesNode key={JSON.stringify([path, node.group, answers?.round ?? 0])} node={node} onAction={onAction} answers={answers} />
     case 'image': return <ImageNode key={`${key}:${node.src}`} node={node} />
+    case 'qrcode': return <QrcodeNode key={`${key}:${node.content}:${node.scan?.message ?? ''}`} node={node} />
     case 'audio': return <AudioNode key={`${key}:${node.src}`} node={node} />
     case 'video': return <VideoNode key={`${key}:${node.src}`} node={node} />
     case 'badge': {
@@ -586,20 +651,42 @@ function renderNodeBody(
         </div>
       )
     }
-    case 'table':
+    case 'table': {
+      const filterValue = boundField(answers, node.filter)
+      const sortValue = boundField(answers, node.sortField)
+      const hasDetails = node.details !== undefined
+        && node.details.some(item => item !== null && item !== undefined && item.length > 0)
+      if (!hasDetails) {
+        return (
+          <TableNode
+            key={key}
+            node={node}
+            // Bound controls are resolved here: the table (and the chart below)
+            // receive plain strings, so they stay presentational and the live
+            // filtering never needs a model round trip.
+            filterValue={filterValue}
+            selection={boundField(answers, node.id)}
+            setField={answers?.setField}
+            setViewFocus={answers?.setViewFocus}
+            sortValue={sortValue}
+            renderDetail={undefined}
+          />
+        )
+      }
       return (
-        <TableNode
+        <TableWithDetails
           key={key}
           node={node}
-          // Bound controls are resolved here: the table (and the chart below)
-          // receive plain strings, so they stay presentational and the live
-          // filtering never needs a model round trip.
-          filterValue={boundField(answers, node.filter)}
-          sortValue={boundField(answers, node.sortField)}
-          renderDetail={(items, detailIndex) => items.map((child, i) => renderNode(child, i, onAction, depth + 1, answers, `${path}.details[${detailIndex}][${i}]`))}
+          filterValue={filterValue}
+          sortValue={sortValue}
+          onAction={onAction}
+          depth={depth}
+          answers={answers}
+          path={path}
         />
       )
-    case 'chart': return <ChartNode key={key} chart={node} filterValue={boundField(answers, node.filter)} />
+    }
+    case 'chart': return <ChartNode key={key} chart={node} filterValue={boundField(answers, node.filter)} answers={answers} />
     case 'tabs': return <TabsNode key={key} tabs={node} onAction={onAction} depth={depth + 1} answers={answers} path={path} />
     case 'avatar': {
       return (
@@ -643,7 +730,7 @@ function renderNodeBody(
         </div>
       )
     }
-    case 'plot': return <PlotNode key={key} plot={node} />
+    case 'plot': return <PlotNode key={key} plot={node} answers={answers} path={path} />
     case 'callout': return <CalloutNode key={key} node={node} />
     case 'steps': return <StepsNode key={key} steps={node} />
     case 'keyvalue': return <KeyValueNode key={key} node={node} />
@@ -652,24 +739,24 @@ function renderNodeBody(
     case 'code': return <CodeNode key={key} node={node} />
     case 'radio': return <RadioNode key={JSON.stringify([path, node.group, answers?.round ?? 0])} node={node} onAction={onAction} answers={answers} />
     case 'submit': return <SubmitNode key={key} node={node} onAction={onAction} answers={answers} />
-    case 'switch': return <SwitchNode key={key} node={node} onAction={onAction} />
+    case 'switch': return <SwitchNode key={node.id !== undefined ? JSON.stringify([path, node.id]) : key} node={node} onAction={onAction} answers={answers} />
     case 'slider': return <SliderNode key={JSON.stringify([path, node.id])} node={node} onAction={onAction} answers={answers} />
     case 'textarea': return <TextareaNode key={JSON.stringify([path, node.id])} node={node} onAction={onAction} answers={answers} />
     case 'accordion': return <AccordionNode key={key} node={node} onAction={onAction} depth={depth + 1} answers={answers} path={path} />
     case 'copy': return <CopyNode key={key} node={node} path={path} />
     case 'mermaid': return <MermaidNode key={key} node={node} />
     case 'svg': return <SvgNode key={key} node={node} />
-    case 'visual': return <VisualNode key={key} node={node} />
+    case 'visual': return <VisualNode key={key} node={node} onAction={onAction} answers={answers} />
     case 'scene3d': return <Scene3DNode key={key} node={node} />
     case 'timeline': return <TimelineNode key={key} node={node} />
     case 'schedule': return <ScheduleNode key={key} node={node} onAction={onAction} />
     case 'gantt': return <GanttNode key={key} node={node} onAction={onAction} />
     case 'file-tree': return <FileTreeNode key={key} node={node} />
     case 'breadcrumb': return <BreadcrumbNode key={key} node={node} />
-    case 'quiz': return <QuizNode key={key} node={node} onAction={onAction} />
+    case 'quiz': return <QuizNode key={key} node={node} onAction={onAction} answers={answers} path={path} />
     case 'diagram': return <DiagramNode key={key} node={node} answers={answers} />
 
-    case 'echart': return <EChartNode key={key} node={node} />
+    case 'echart': return <EChartNode key={key} node={node} answers={answers} filterValue={boundField(answers, node.filter)} />
     default: return <div key={key} role="alert" data-genui-error>{t('err.unknownType', { type: String((node as { type: string }).type) })}</div>
   }
 }

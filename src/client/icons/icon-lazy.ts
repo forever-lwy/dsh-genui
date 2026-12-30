@@ -12,7 +12,7 @@
  * names only, so "typo" degrades to the fallback dot without a network round
  * trip, while "not downloaded yet" triggers exactly one load and then
  * re-renders the mounted glyphs through the subscription below.
- * @module @changfenhuang/dsh-genui/client/icons/icon-lazy
+ * @module @forever-lwy/dsh-genui/client/icons/icon-lazy
  */
 import { loadGenuiAsset } from '../asset-loader.ts'
 import { ICONS, type BundledIcon } from './icon-data.ts'
@@ -60,21 +60,22 @@ export function onIconsLoaded(listener: () => void): () => void {
 }
 
 /**
- * Fetch the full catalogue once. A failed load stays failed for the page (the
- * glyphs keep their fallback), matching the asset loader's memoized-rejection
- * contract — retrying on every render would turn a missing route into a
- * request storm.
+ * Fetch the full catalogue once. On failure, clears the local pending handle so
+ * subsequent mounts can retry once the asset loader's cooldown expires (while
+ * still preventing request storms during the cooldown window).
  */
 export function ensureIcons(): Promise<void> {
   if (full !== undefined) return Promise.resolve()
   if (load !== undefined) return load
-  load = loadGenuiAsset<Readonly<Record<string, BundledIcon>>>('icons')
+  const task = loadGenuiAsset<Readonly<Record<string, BundledIcon>>>('icons')
     .then((catalogue) => {
       full = catalogue
       for (const listener of [...listeners]) listener()
     })
     .catch((error: unknown) => {
+      if (load === task) load = undefined
       if (typeof console !== 'undefined') console.warn('[genui] icon catalogue unavailable', error)
     })
-  return load
+  load = task
+  return task
 }

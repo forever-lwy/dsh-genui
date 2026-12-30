@@ -60,23 +60,18 @@ export function genuiTemplates(): readonly GenuiTemplate[] {
         title: t('tpl.dashboard.demo.title'),
         gap: 12,
         items: [
-          { type: 'card', title: t('tpl.dashboard.demo.metrics'), items: [
-            { type: 'grid', cols: 2, items: [
-              { type: 'stat', label: t('tpl.dashboard.demo.done'), value: '12 / 18', delta: '+4' },
-              { type: 'stat', label: t('tpl.dashboard.demo.blocked'), value: '2', delta: '-1' },
-              { type: 'stat', label: t('tpl.dashboard.demo.duration'), value: '3.2h', delta: '-8%' },
-              { type: 'stat', label: t('tpl.dashboard.demo.coverage'), value: '86%' },
-            ] },
-          ] },
-          { type: 'card', title: t('tpl.dashboard.demo.progress'), items: [
-            { type: 'progress', label: t('tpl.dashboard.demo.milestone'), value: 68, valueLabel: '68 / 100' },
-          ] },
-          { type: 'card', title: t('tpl.dashboard.demo.todo'), items: [
-            { type: 'list', items: [
-              t('tpl.dashboard.demo.todo1'),
-              t('tpl.dashboard.demo.todo2'),
-              t('tpl.dashboard.demo.todo3'),
-            ] },
+          { type: 'card', title: t('tpl.dashboard.demo.metrics'), items: [{ type: 'grid', cols: 2, items: [
+            { type: 'stat', label: t('tpl.dashboard.demo.done'), value: '12 / 18', delta: '+4' },
+            { type: 'stat', label: t('tpl.dashboard.demo.blocked'), value: '2', delta: '-1' },
+            { type: 'stat', label: t('tpl.dashboard.demo.duration'), value: '3.2h', delta: '-8%' },
+            { type: 'stat', label: t('tpl.dashboard.demo.coverage'), value: '86%' },
+          ] }] },
+          { type: 'progress', label: t('tpl.dashboard.demo.milestone'), value: 68, valueLabel: '68 / 100' },
+          { type: 'text', size: 'h3', content: t('tpl.dashboard.demo.todo') },
+          { type: 'list', items: [
+            t('tpl.dashboard.demo.todo1'),
+            t('tpl.dashboard.demo.todo2'),
+            t('tpl.dashboard.demo.todo3'),
           ] },
         ],
       },
@@ -278,23 +273,6 @@ export function genuiTemplates(): readonly GenuiTemplate[] {
       },
     },
     {
-      id: 'tpl-3d',
-      category: 'advanced',
-      name: t('tpl.3d.name'),
-      description: t('tpl.3d.desc'),
-      instruction: t('tpl.3d.instruction'),
-      demo: {
-        title: t('tpl.3d.demo.title'),
-        items: [
-          { type: 'text', content: t('tpl.3d.demo.note'), size: 'muted' },
-          { type: 'scene3d', title: t('tpl.3d.demo.scene'), meshes: [
-            { shape: 'box', size: 1, color: '#4FC3F7', position: [-1.2, 0, 0] },
-            { shape: 'sphere', size: 0.6, color: '#81C784', position: [1.2, 0, 0] },
-          ] },
-        ],
-      },
-    },
-    {
       id: 'tpl-breadcrumb',
       category: 'data',
       name: t('tpl.breadcrumb.name'),
@@ -316,6 +294,231 @@ export function genuiTemplates(): readonly GenuiTemplate[] {
               { name: 'templates.spec.ts' },
             ] },
           ] },
+        ],
+      },
+    },
+    {
+      id: 'tpl-computed',
+      category: 'interactive',
+      name: t('tpl.computed.name'),
+      description: t('tpl.computed.desc'),
+      instruction: t('tpl.computed.instruction'),
+      demo: {
+        title: t('tpl.computed.demo.title'),
+        computed: [
+          { id: 'total', expr: 'seats * price' },
+          { id: 'final', expr: 'round(total * (1 - discount / 100))' },
+        ],
+        items: [
+          { type: 'slider', id: 'seats', label: t('tpl.computed.demo.seats'), min: 1, max: 50, step: 1, value: 10 },
+          { type: 'slider', id: 'price', label: t('tpl.computed.demo.price'), min: 10, max: 200, step: 10, value: 50 },
+          { type: 'slider', id: 'discount', label: t('tpl.computed.demo.discount'), min: 0, max: 40, step: 5, value: 10 },
+          { type: 'card', items: [{ type: 'grid', cols: 2, items: [
+            { type: 'stat', label: t('tpl.computed.demo.subtotal'), value: '{{total}}' },
+            { type: 'stat', label: t('tpl.computed.demo.final'), value: '{{final}}' },
+          ] }] },
+        ],
+      },
+    },
+    {
+      id: 'tpl-echart',
+      category: 'chart',
+      name: t('tpl.echart.name'),
+      description: t('tpl.echart.desc'),
+      instruction: t('tpl.echart.instruction'),
+      demo: {
+        title: t('tpl.echart.demo.title'),
+        items: [
+          { type: 'text', content: t('tpl.echart.demo.conclusion') },
+          { type: 'echart', title: t('tpl.echart.demo.caption'), height: 240, option: {
+            tooltip: { trigger: 'axis' },
+            legend: { data: [t('tpl.echart.demo.seriesA'), t('tpl.echart.demo.seriesB')] },
+            xAxis: { type: 'category', data: ['W21', 'W22', 'W23', 'W24', 'W25', 'W26'] },
+            yAxis: { type: 'value' },
+            series: [
+              { name: t('tpl.echart.demo.seriesA'), type: 'bar', data: [8, 10, 9, 12, 15, 18] },
+              { name: t('tpl.echart.demo.seriesB'), type: 'line', smooth: true, data: [9, 11, 11, 13, 16, 17] },
+            ],
+          } },
+        ],
+      },
+    },
+    {
+      id: 'tpl-choices',
+      category: 'interactive',
+      name: t('tpl.choices.name'),
+      description: t('tpl.choices.desc'),
+      instruction: t('tpl.choices.instruction'),
+      demo: {
+        title: t('tpl.choices.demo.title'),
+        items: [
+          { type: 'choices', group: 'rollout', title: t('tpl.choices.demo.prompt'), items: [
+            { label: t('tpl.choices.demo.opt1'), hint: t('tpl.choices.demo.opt1Desc'), recommended: true },
+            { label: t('tpl.choices.demo.opt2'), hint: t('tpl.choices.demo.opt2Desc') },
+            { label: t('tpl.choices.demo.opt3'), hint: t('tpl.choices.demo.opt3Desc') },
+          ] },
+          { type: 'text', when: { field: 'rollout', op: 'eq', value: t('tpl.choices.demo.opt1') }, content: t('tpl.choices.demo.canary') },
+          { type: 'text', when: { field: 'rollout', op: 'eq', value: t('tpl.choices.demo.opt2') }, content: t('tpl.choices.demo.blueGreen') },
+          { type: 'text', when: { field: 'rollout', op: 'eq', value: t('tpl.choices.demo.opt3') }, content: t('tpl.choices.demo.rolling') },
+        ],
+      },
+    },
+    {
+      id: 'tpl-gantt',
+      category: 'flow',
+      name: t('tpl.gantt.name'),
+      description: t('tpl.gantt.desc'),
+      instruction: t('tpl.gantt.instruction'),
+      demo: {
+        title: t('tpl.gantt.demo.title'),
+        items: [
+          { type: 'gantt', title: t('tpl.gantt.demo.caption'), rows: [
+            { group: t('tpl.gantt.demo.g1'), items: [
+              { label: t('tpl.gantt.demo.t1'), start: '2026-07-01', end: '2026-07-05', progress: 100 },
+              { label: t('tpl.gantt.demo.t2'), start: '2026-07-04', end: '2026-07-12', progress: 70 },
+            ] },
+            { group: t('tpl.gantt.demo.g2'), items: [
+              { label: t('tpl.gantt.demo.t3'), start: '2026-07-11', end: '2026-07-18', progress: 30 },
+              { label: t('tpl.gantt.demo.t4'), start: '2026-07-17', end: '2026-07-21', progress: 0 },
+            ] },
+          ] },
+        ],
+      },
+    },
+    {
+      id: 'tpl-x-post',
+      category: 'advanced',
+      name: t('tpl.xpost.name'),
+      description: t('tpl.xpost.desc'),
+      instruction: t('tpl.xpost.instruction'),
+      demo: {
+        title: t('tpl.xpost.demo.title'),
+        items: [
+          { type: 'x-post', author: { name: 'GenUI', handle: 'dsh_genui', verified: true }, timestamp: '2m', posts: [
+            { text: t('tpl.xpost.demo.p1') },
+            { text: t('tpl.xpost.demo.p2') },
+          ] },
+        ],
+      },
+    },
+    {
+      id: 'tpl-editor',
+      category: 'interactive',
+      name: t('tpl.editor.name'),
+      description: t('tpl.editor.desc'),
+      instruction: t('tpl.editor.instruction'),
+      demo: {
+        title: t('tpl.editor.demo.title'),
+        items: [
+          { type: 'editor', id: 'draft', label: t('tpl.editor.demo.label'), value: t('tpl.editor.demo.initial'), rows: 4 },
+          { type: 'x-post', author: { name: 'GenUI', handle: 'dsh_genui' }, posts: [
+            { text: t('tpl.editor.demo.initial'), fieldId: 'draft' },
+          ] },
+        ],
+      },
+    },
+    {
+      id: 'tpl-visual',
+      category: 'advanced',
+      name: t('tpl.visual.name'),
+      description: t('tpl.visual.desc'),
+      instruction: t('tpl.visual.instruction'),
+      demo: {
+        title: t('tpl.visual.demo.title'),
+        items: [
+          {
+            type: 'visual',
+            id: 'budget-calc',
+            title: t('tpl.visual.demo.caption'),
+            html: `<style>
+              .box{display:grid;gap:10px;padding:12px;border:1px solid var(--border);border-radius:10px}
+              .row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}
+              .num{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+              input[type=range]{width:100%}
+            </style>
+            <div class="box">
+              <div class="row"><span>${t('tpl.visual.demo.seats')}</span><strong id="s">8</strong></div>
+              <input id="r" type="range" min="1" max="50" value="8">
+              <div class="row"><span>${t('tpl.visual.demo.monthly')}</span><span class="num" id="v">$232</span></div>
+            </div>
+            <script>
+              const r=document.getElementById('r'),s=document.getElementById('s'),v=document.getElementById('v');
+              const draw=()=>{s.textContent=r.value;v.textContent='$'+(Number(r.value)*29)};
+              r.addEventListener('input',draw);draw();
+            </script>`,
+          },
+        ],
+      },
+    },
+    {
+      id: 'tpl-diff',
+      category: 'data',
+      name: t('tpl.diff.name'),
+      description: t('tpl.diff.desc'),
+      instruction: t('tpl.diff.instruction'),
+      demo: {
+        title: t('tpl.diff.demo.title'),
+        items: [
+          {
+            type: 'diff',
+            diffs: [{
+              path: 'src/config.ts',
+              oldText: 'export const timeoutMs = 3000\nexport const retries = 1\n',
+              newText: 'export const timeoutMs = 8000\nexport const retries = 3\nexport const backoff = "exponential"\n',
+            }],
+          },
+        ],
+      },
+    },
+    {
+      id: 'tpl-plot',
+      category: 'chart',
+      name: t('tpl.plot.name'),
+      description: t('tpl.plot.desc'),
+      instruction: t('tpl.plot.instruction'),
+      demo: {
+        title: t('tpl.plot.demo.title'),
+        items: [
+          {
+            type: 'plot',
+            title: t('tpl.plot.demo.caption'),
+            xMin: -6.28,
+            xMax: 6.28,
+            yMin: -2.5,
+            yMax: 2.5,
+            series: [
+              { expr: 'a * sin(x)', label: 'a·sin(x)', params: [{ name: 'a', value: 1.5, min: 0.5, max: 2.5, step: 0.1 }] },
+              { expr: 'cos(x)', label: 'cos(x)' },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      id: 'tpl-schedule',
+      category: 'flow',
+      name: t('tpl.schedule.name'),
+      description: t('tpl.schedule.desc'),
+      instruction: t('tpl.schedule.instruction'),
+      demo: {
+        title: t('tpl.schedule.demo.title'),
+        items: [
+          {
+            type: 'schedule',
+            title: t('tpl.schedule.demo.caption'),
+            view: 'timeline',
+            axis: { start: '09:00', end: '18:00' },
+            rows: [
+              { group: t('tpl.schedule.demo.g1'), items: [
+                { label: t('tpl.schedule.demo.e1'), start: '09:30', end: '10:30', tone: 'accent' },
+                { label: t('tpl.schedule.demo.e2'), start: '14:00', end: '16:00', tone: 'success' },
+              ] },
+              { group: t('tpl.schedule.demo.g2'), items: [
+                { label: t('tpl.schedule.demo.e3'), start: '11:00', end: '12:30', tone: 'warning' },
+                { label: t('tpl.schedule.demo.e4'), start: '16:30', end: '17:30', tone: 'accent' },
+              ] },
+            ],
+          },
         ],
       },
     },

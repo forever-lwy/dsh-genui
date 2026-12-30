@@ -9,10 +9,11 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import ts from 'typescript'
 
 const { values: options } = parseArgs({
   options: {
@@ -26,7 +27,6 @@ const { values: options } = parseArgs({
 // +0.29 MB tarball / +1.80 MB unpacked，其中 lib/assets/icons.js 是运行时
 // 懒加载资源、src/client/icons/icon-data-full.ts 是它的可复现构建输入（issue #15）。
 // 两者都不可裁掉，因此把上限显式抬一档；若上游决定缩减字形集，同步回落这两个值。
-const MAX_TARBALL = Number(process.env.GENUI_PACK_MAX_TARBALL ?? 4.5 * 1024 * 1024)
 // 2026-10-23: 内置懒加载 MapLibre 的 CSP 主包、CSS 和独立 worker（issue #358 / PR #362）
 // 使解包体积达到约 12.33 MiB。维护者同意保留完整引擎、许可和可复现源码，
 // 将解包预算从 12 MiB 调整为 13 MiB；压缩包预算仍为上面的 4 MiB。
@@ -39,7 +39,10 @@ const MAX_TARBALL = Number(process.env.GENUI_PACK_MAX_TARBALL ?? 4.5 * 1024 * 10
 // 2026-11-28: 新增 schedule / gantt 区块与 3 尺度时间引擎（issue #472）后，
 // 解包体积实测 14,767,322 B（超出 14 MiB 上限 87,258 B），tarball 仍为 4,414,890 B
 //（低于 4.5 MiB）。将解包预算调整为 15 MiB。
-const MAX_UNPACKED = Number(process.env.GENUI_PACK_MAX_UNPACKED ?? 15 * 1024 * 1024)
+// The integrated visual loader, standalone export, and schema changes exceed
+// 15 MiB unpacked (15.08 MiB measured). Keep the existing compressed limit.
+const MAX_TARBALL = Number(process.env.GENUI_PACK_MAX_TARBALL ?? 4.5 * 1024 * 1024)
+const MAX_UNPACKED = Number(process.env.GENUI_PACK_MAX_UNPACKED ?? 16 * 1024 * 1024)
 
 const pkgJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
@@ -57,11 +60,13 @@ for (const entry of Object.values(pkgJson.exports)) {
 // Everything the loader / installer / TS consumers resolve — plus the lazy
 // engine assets the node-half route serves to the browser on demand.
 const required = [
-  'package.json', 'LICENSE', 'SKILL.md', 'README.md', 'CHANGELOG.md', 'demo-prompts.md', 'cordis.patch.yml',
+  'package.json', 'LICENSE', 'SKILL.md', 'SKILL.compact.md', 'README.md', 'CHANGELOG.md', 'demo-prompts.md', 'cordis.patch.yml',
   'lib/assets/mermaid.js', 'lib/assets/three.js', 'lib/assets/icons.js',
+  'lib/assets/katex.js', 'lib/assets/katex-style.js',
   // 字形资产与它的两份说明文件：漏掉任何一个都意味着 npm 用户拿到坏包，
   // 而主渲染路径在本地开发时照样是绿的。
   'ICON-NAMES.md', 'THIRD_PARTY_NOTICES.md',
+  'lib/genui-usage.js', 'scripts/genui-usage.mjs', 'docs/usage.md',
   // ECharts ships as two bundles: core (common presets) + full (the rest).
   'lib/assets/echarts-core.js', 'lib/assets/echarts-full.js',
   // plugin_check 发布规范（issue #15）：tarball 必须携带可复现构建所需的
@@ -83,6 +88,16 @@ try {
   })
   const [packed] = JSON.parse(out)
   const paths = new Set(packed.files.map(f => f.path))
+  // Follow the actual public declaration graph after prepack. New transitive
+  // imports must be listed in package.json even when they are type-only.
+  const roots = exportTargets.filter(target => target.endsWith('.d.ts'))
+  const program = ts.createProgram(roots, {
+    moduleResolution: ts.ModuleResolutionKind.Bundler, types: [], noLib: true,
+  })
+  for (const source of program.getSourceFiles()) {
+    const path = relative(process.cwd(), source.fileName).split(sep).join('/')
+    if (path.startsWith('lib/types/') && !roots.includes('./' + path)) required.push(path)
+  }
   // npm pack reports paths without the leading './' that exports use.
   const missing = required.filter(p => !paths.has(p.startsWith('./') ? p.slice(2) : p))
   if (missing.length > 0) {
@@ -111,7 +126,7 @@ try {
   }
 
   console.log(`verify-pack: OK — ${packed.filename}`)
-  console.log(`  tarball ${(tarballBytes / 1048576).toFixed(2)} MB (max ${(MAX_TARBALL / 1048576).toFixed(0)} MB), unpacked ${(packed.unpackedSize / 1048576).toFixed(2)} MB (max ${(MAX_UNPACKED / 1048576).toFixed(0)} MB), ${packed.entryCount} files`)
+  console.log(`  tarball ${(tarballBytes / 1048576).toFixed(2)} MiB (max ${(MAX_TARBALL / 1048576).toFixed(1)} MiB), unpacked ${(packed.unpackedSize / 1048576).toFixed(2)} MiB (max ${(MAX_UNPACKED / 1048576).toFixed(0)} MiB), ${packed.entryCount} files`)
   if (options.keep) {
     const sha256 = createHash('sha256').update(readFileSync(tarballPath)).digest('hex')
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `tarball=${tarballPath}\nsha256=${sha256}\n`)
