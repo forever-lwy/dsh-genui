@@ -36,6 +36,7 @@ describe('standalone HTML serialization', () => {
     expect(csp['base-uri']).toEqual(["'none'"])
     expect(csp['form-action']).toEqual(["'none'"])
     expect(csp['script-src']).toEqual(["'unsafe-inline'", 'blob:'])
+    expect(csp['frame-src']).toBeUndefined()
     expect(html).not.toContain(attack)
     expect(html).not.toContain('window.pwned=true')
     expect(artifactFromDocument(doc)).toEqual(artifact)
@@ -55,6 +56,7 @@ describe('standalone HTML serialization', () => {
     expect(new Set(bundleNames(doc))).toEqual(new Set(['mermaid', 'runtime']))
     expect(bundleText(doc, 'mermaid')).toBe('mermaid-engine')
     expect(bundleText(doc, 'runtime')).toBe('runtime')
+    expect(cspFromDocument(doc)['frame-src']).toEqual(['about:'])
   })
 
   it('preserves UTF-8 artifact content', () => {
@@ -193,5 +195,97 @@ describe('standalone HTML serialization', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('exports a native file-tree card without throwing unsupported-custom-component', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('globalThis.standaloneRuntimeLoaded = true;', {
+      status: 200,
+      headers: { 'content-type': 'text/javascript' },
+    })))
+    try {
+      const artifact = createGenuiArtifact({
+        title: 'Project structure',
+        items: [{
+          type: 'file-tree',
+          items: [
+            { name: 'src', type: 'dir', children: [{ name: 'index.ts', type: 'file' }] },
+            { name: 'README.md', type: 'file' },
+          ],
+        }],
+      } as unknown as GenuiSpec)
+      const html = await buildStandaloneHtml(artifact)
+      const doc = parseHtml(html)
+      expect(bundleNames(doc)).toEqual(['runtime'])
+      expect(artifactFromDocument(doc)).toEqual(artifact)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('starts engine bundle fetching in parallel before the first image finishes', async () => {
+    let releaseImage!: () => void
+    const imageGate = new Promise<void>(resolve => { releaseImage = resolve })
+    let imageStarted = false
+    let bundleRequestedBeforeImageFinished = false
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/api/file')) {
+        imageStarted = true
+        await imageGate
+        return new Response(Uint8Array.from([0x89, 0x50, 0x4e, 0x47]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        })
+      }
+      if (url.includes('mermaid.js') && imageStarted) {
+        bundleRequestedBeforeImageFinished = true
+        releaseImage()
+      }
+      return new Response('globalThis.bundleLoaded = true;', {
+        status: 200,
+        headers: { 'content-type': 'text/javascript' },
+      })
+    }))
+
+    try {
+      const artifact = createGenuiArtifact({
+        items: [
+          { type: 'image', src: '/api/file?path=%2Fparallel.png' },
+          { type: 'mermaid', code: 'graph TD; A-->B' },
+        ],
+      } as unknown as GenuiSpec)
+      const html = await buildStandaloneHtml(artifact)
+      expect(bundleRequestedBeforeImageFinished).toBe(true)
+      const doc = parseHtml(html)
+      expect(new Set(bundleNames(doc))).toEqual(new Set(['mermaid', 'runtime']))
+    } finally {
+      releaseImage?.()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('omits katex and katex-style bundles for non-math exports and embeds both when math is present', () => {
+    const plainArtifact = createGenuiArtifact({ items: [{ type: 'text', content: 'Price $5 and $10, escaped \\$x\\$' }] })
+    const plainHtml = createStandaloneHtmlDocument(plainArtifact, new Map([
+      ['standalone-runtime.js', new TextEncoder().encode('runtime')],
+    ]))
+    const plainDoc = parseHtml(plainHtml)
+    expect(bundleNames(plainDoc)).toEqual(['runtime'])
+
+    const mathArtifact = createGenuiArtifact({ items: [{ type: 'text', content: 'Formula $E = mc^2$' }] })
+    const mathHtml = createStandaloneHtmlDocument(mathArtifact, new Map([
+      ['standalone-runtime.js', new TextEncoder().encode('runtime')],
+      ['katex.js', new TextEncoder().encode('katex-engine')],
+      ['katex-style.js', new TextEncoder().encode('katex-style-woff2')],
+    ]))
+    const mathDoc = parseHtml(mathHtml)
+    expect(bundleNames(mathDoc)).toEqual(['katex', 'katex-style', 'runtime'])
+    expect(bundleText(mathDoc, 'katex')).toBe('katex-engine')
+    expect(bundleText(mathDoc, 'katex-style')).toBe('katex-style-woff2')
+    const csp = cspFromDocument(mathDoc)
+    expect(csp['default-src']).toEqual(["'none'"])
+    expect(csp['font-src']).toEqual(['data:'])
+    expect(csp['connect-src']).toEqual(["'none'"])
   })
 })

@@ -2,7 +2,7 @@
  * Pure mermaid source utilities — no mermaid import, so this module can ship
  * in the main client bundle while the heavy mermaid engine lives in a lazy
  * asset bundle (`lib/assets/mermaid.js`, loaded on demand by mermaid-lazy).
- * @module @changfenhuang/dsh-genui/client/mermaid-safe
+ * @module @forever-lwy/dsh-genui/client/mermaid-safe
  */
 /** Throws when `svg` carries script, event-handler attributes, or
  * `javascript:` URIs. Exported for tests; `renderMermaid` is the only caller
@@ -31,12 +31,13 @@ export declare function mermaidKind(source: string): string;
  * elsewhere on the line.
  *
  * Pipe-style edge labels (`-->|文本|`) are the opposite: an UNQUOTED pipe
- * label containing `@`, `[` or `]` breaks the parser ("Parse error", observed
- * live with `-->|6. 用户交互 → [genui-action]|`) because the brackets are
- * node grammar. Quoting the label text is display-neutral (mermaid renders
- * `-->|"文本"|` without the quotes) and parses. These spans are masked too,
- * so the node-label quote pass below cannot reach inside them and produce
- * nested quotes, and restored last.
+ * label containing `@`, `[`, `]`, `(`, `)`, `{` or `}` breaks the parser
+ * ("Parse error", observed live with `-->|6. 用户交互 → [genui-action]|` and
+ * `-->|reload(yaml)|`) because those characters start node grammar. Quoting
+ * the label text is display-neutral (mermaid renders `-->|"文本"|` without
+ * the quotes) and parses. These spans are masked too, so the node-label quote
+ * pass below cannot reach inside them and produce nested quotes, and restored
+ * last.
  */
 export declare function repairMermaidSource(code: string): string;
 /** The ASCII-only Sankey lexer still owns all CSV quoting, separators and

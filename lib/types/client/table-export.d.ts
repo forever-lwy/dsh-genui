@@ -4,6 +4,6 @@ type TableCell = GenuiTable['rows'][number][number];
 export declare function tableCellText(value: unknown): string;
 /** Markdown table text for the copy action (pipes escaped). */
 export declare function tableToMarkdown(columns: string[], rows: Array<Array<TableCell>>): string;
-/** CSV text for the copy action, with the web renderer's existing escaping. */
+/** CSV text for the copy action, with formula neutralization and RFC 4180 quoting. */
 export declare function tableToCsv(rows: Array<Array<TableCell>>): string;
 export {};

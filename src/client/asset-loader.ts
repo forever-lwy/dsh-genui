@@ -16,10 +16,21 @@
  * busts the asset cache together with the main bundle. Absent graph = no
  * query and the route answers `no-cache` (still revalidated by ETag); with a
  * rev the URL names one build, so the route marks it immutable.
- * @module @changfenhuang/dsh-genui/client/asset-loader
+ * @module @forever-lwy/dsh-genui/client/asset-loader
  */
 
-import { createMermaidRenderDocument, loadAssetScript } from './asset-script.ts'
+import { createMermaidRenderDocument, loadAssetScript, type MermaidRenderDocument } from './asset-script.ts'
+import { genuiUrl } from './base-url.ts'
+
+export type GenuiAssetName = 'mermaid' | 'three' | 'echarts-core' | 'echarts-full' | 'icons' | 'maplibre' | 'katex'
+
+export interface LoadGenuiAssetOptions {
+  /** Explicit user-initiated retry: bypass the 3-second failure cooldown. */
+  bypassCooldown?: boolean
+}
+
+/** Short per-asset cooldown after failure to prevent request storms on missing routes. */
+export const ASSET_RETRY_COOLDOWN_MS = 3_000
 
 /** The plugin's entry id — mirrors the loader entry name (package name). */
 const PLUGIN_ID = '@forever-lwy/dsh-genui'
@@ -50,33 +61,71 @@ function preloadedAsset(name: string): unknown {
 }
 
 /** Resolve an asset URL, appending the bundle rev for cache busting when the
- * boot graph exposes it. */
+ * boot graph exposes it. A configured `baseUrl` prefixes the path and keeps
+ * the rev query; an embedded base still wins. */
 export function assetUrl(file: string): string {
   if (embeddedAssetBase !== undefined) return new URL(file, embeddedAssetBase).href
   const graph = (window as unknown as { __DSH_BOOT__?: BootGraphLike }).__DSH_BOOT__
   const rev = graph?.entries?.find(entry => entry.id === PLUGIN_ID)?.rev
-  return `${ASSET_DIR}/${file}${rev === undefined ? '' : `?rev=${rev}`}`
+  return `${genuiUrl(`${ASSET_DIR}/${file}`)}${rev === undefined ? '' : `?rev=${rev}`}`
 }
 
-const pending = new Map<string, Promise<Record<string, unknown>>>()
+const pending = new Map<string, Promise<unknown>>()
+const failedCooldown = new Map<string, { url: string; until: number; promise: Promise<never> }>()
+
+/** Whether an asset is already registered globally or has an active/resolved load. */
+export function isGenuiAssetActive(name: GenuiAssetName): boolean {
+  return preloadedAsset(name) !== undefined || pending.has(`${name}.js`)
+}
 
 /**
  * Load one asset bundle and return the engines it registered. Memoized per
- * file: repeated requests (several mermaid nodes, re-renders) share one
- * script load; a failed load stays failed for the page (the component shows
- * its fallback).
- * @param name - 'mermaid', 'three', 'echarts-core', 'echarts-full', or 'icons'.
+ * file while active or succeeded; failures evict the pending entry, clean up
+ * any injected script/iframe, and enter a short cooldown window before
+ * allowing automatic retry on subsequent requests.
+ * @param name - 'mermaid', 'three', 'echarts-core', 'echarts-full', 'icons', or 'maplibre'.
  * @returns the registered engine surface.
  */
-export function loadGenuiAsset<T>(name: 'mermaid' | 'three' | 'echarts-core' | 'echarts-full' | 'icons' | 'maplibre'): Promise<T> {
+export function loadGenuiAsset<T>(name: GenuiAssetName, options?: LoadGenuiAssetOptions): Promise<T> {
   const preloaded = preloadedAsset(name)
   if (preloaded !== undefined) return Promise.resolve(preloaded as T)
   const file = `${name}.js`
   const existing = pending.get(file)
   if (existing !== undefined) return existing as Promise<T>
-  const owner = name === 'mermaid' ? createMermaidRenderDocument() : document
-  const key = name.replace(/-(\w)/g, (_match, char: string) => char.toUpperCase())
-  const task = loadAssetScript(owner, assetUrl(file), file, key) as Promise<T>
-  pending.set(file, task as Promise<Record<string, unknown>>)
+  const url = assetUrl(file)
+  const cooldown = failedCooldown.get(file)
+  if (cooldown !== undefined) {
+    if (options?.bypassCooldown !== true && url === cooldown.url && Date.now() < cooldown.until) {
+      return cooldown.promise as Promise<T>
+    }
+    failedCooldown.delete(file)
+  }
+  let failed = false
+  let mermaidFrame: MermaidRenderDocument | undefined
+  const task = (async (): Promise<T> => {
+    try {
+      let owner: Document
+      if (name === 'mermaid') {
+        mermaidFrame = createMermaidRenderDocument()
+        owner = mermaidFrame.document
+      } else {
+        owner = document
+      }
+      const key = name.replace(/-(\w)/g, (_match, char: string) => char.toUpperCase())
+      return await loadAssetScript(owner, url, file, key) as T
+    } catch (error) {
+      failed = true
+      mermaidFrame?.remove()
+      pending.delete(file)
+      // The host may have delivered its prefix during the failed root request.
+      if (assetUrl(file) !== url) return loadGenuiAsset<T>(name)
+      const rejected = Promise.reject(error)
+      // Prevent unhandled rejection if no caller re-reads the cooldown entry.
+      rejected.catch(() => {})
+      failedCooldown.set(file, { url, until: Date.now() + ASSET_RETRY_COOLDOWN_MS, promise: rejected })
+      throw error
+    }
+  })()
+  if (!failed) pending.set(file, task)
   return task
 }

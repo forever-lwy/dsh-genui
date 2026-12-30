@@ -15,13 +15,19 @@
  * validation, deterministic repair, and resource limits live in the shared
  * guard (`src/client/guard.ts`), which the schema deliberately stays loose
  * enough to reach.
- * @module @changfenhuang/dsh-genui/plugin/tool
+ * @module @forever-lwy/dsh-genui/plugin/tool
  */
+import type { CountHost } from '../shared/usage.ts';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 /**
  * Build the render_ui tool definition. Registered by the plugin node half;
  * `ctx.tools.register` consumes it exactly like a `defineTool` result.
  */
-export declare function createRenderUiTool(): ToolDefinition;
+export declare function createRenderUiTool(count?: CountHost): ToolDefinition;
+/** Options controlling validate_dsh_ui behavior. */
+export interface ValidateDshUiOptions {
+    /** Whether to compute and attach dsh-go `native_fence_json` dual projections (defaults to false). */
+    readonly nativeProjection?: boolean | (() => boolean);
+}
 /** Build the validate_dsh_ui tool definition (registered alongside render_ui). */
-export declare function createValidateDshUiTool(fenceEnabled?: boolean): ToolDefinition;
+export declare function createValidateDshUiTool(fenceEnabled?: boolean, count?: CountHost, options?: ValidateDshUiOptions): ToolDefinition;

@@ -8,10 +8,15 @@
  * screens got oversized labels, narrow ones got unreadable ones). Every chart
  * gets a y-axis with nice 1/2/5 ticks, and single-series bars render against a
  * true zero line so negative values are drawn, not clamped away.
- * @module @changfenhuang/dsh-genui/client/blocks/charts
+ * @module @forever-lwy/dsh-genui/client/blocks/charts
  */
 import { Fragment, memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react'
+import { useCardResult } from '../card-result.ts'
+import type { AnswersState } from './state.ts'
+import { ChartZoomButton, MermaidZoomDialog } from './mermaid-zoom.tsx'
+import zoomCss from './mermaid-zoom.module.css'
+import { exportSvgElementAsPng, exportSvgElementAsSvg } from './chart-export.ts'
 import { writeClipboard } from '../primitive-adapter.ts'
 import { renderInline } from '../inline.ts'
 // Aliased: `t` is already used throughout this module as a tick-value
@@ -23,6 +28,7 @@ import { GENUI_COMPUTED_CELL } from '../spec.ts'
 import type { GenuiChart, GenuiComputedCell, GenuiTable } from '../spec.ts'
 import { isTableGroupHeaderRow, tableRowsForDetails } from '../table-details.ts'
 import { tableCellText, tableToCsv, tableToMarkdown } from '../table-export.ts'
+import { ChartDataSummary, StatusAnnouncer, useLiveStatus, useRovingTabIndex } from '../a11y/index.ts'
 
 type TableCell = GenuiTable['rows'][number][number]
 
@@ -154,6 +160,7 @@ function badgeTone(value: unknown): 'success' | 'warn' | 'danger' | null {
 /** `types: ["spark"]` cell: comma/space separated numbers drawn as a micro
  *  trend line (area wash + end dot, same geometry as stat.spark). */
 function CellSpark({ cell }: { cell: TableCell }) {
+  useT()
   const display = tableCellText(cell)
   const values = display.split(/[\s,;]+/).map(Number).filter(Number.isFinite)
   if (values.length < 2) return <>{renderInline(display, false)}</>
@@ -168,12 +175,22 @@ function CellSpark({ cell }: { cell: TableCell }) {
   const points = coords.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ')
   const last = coords[coords.length - 1]!
   const area = `M ${pad},${H - pad} L ${points.split(' ').join(' L ')} L ${last[0].toFixed(1)},${H - pad} Z`
+  const summary = tr('block.table.sparkSummary', {
+    count: values.length,
+    first: formatTick(values[0]!),
+    last: formatTick(values[values.length - 1]!),
+    min: formatTick(min),
+    max: formatTick(max),
+  })
   return (
-    <svg className={css.cellSpark} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-      <path d={area} fill="var(--dsl-g-accent)" opacity="0.14" />
-      <polyline points={points} fill="none" stroke="var(--dsl-g-accent)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      <path d={`M ${last[0].toFixed(1)} ${last[1].toFixed(1)} L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`} stroke="var(--dsl-g-accent)" strokeWidth={4} strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
-    </svg>
+    <span className={css.cellSparkWrap}>
+      <svg className={css.cellSpark} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+        <path d={area} fill="var(--dsl-g-accent)" opacity="0.14" />
+        <polyline points={points} fill="none" stroke="var(--dsl-g-accent)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        <path d={`M ${last[0].toFixed(1)} ${last[1].toFixed(1)} L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`} stroke="var(--dsl-g-accent)" strokeWidth={4} strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
+      </svg>
+      <span className={css.visuallyHidden}>{summary}</span>
+    </span>
   )
 }
 
@@ -202,11 +219,18 @@ function CellRing({ cell }: { cell: TableCell }) {
 function TableExportChips({ columns, rows }: { columns: string[]; rows: Array<Array<TableCell>> }) {
   useT()
   const [copied, setCopied] = useState<'md' | 'csv' | null>(null)
+  const live = useLiveStatus()
+  const outcome = useCardResult()
   const copy = (kind: 'md' | 'csv'): void => {
     const text = kind === 'md' ? tableToMarkdown(columns, rows) : tableToCsv(rows)
     void writeClipboard(text).then(ok => {
-      if (!ok) return
+      outcome(ok ? 'table_copy' : 'copy_failed')
+      if (!ok) {
+        live.announce(tr('a11y.copyFailed'))
+        return
+      }
       setCopied(kind)
+      live.announce(tr('a11y.copiedToClipboard'))
       window.setTimeout(() => setCopied(null), 1200)
     })
   }
@@ -218,98 +242,154 @@ function TableExportChips({ columns, rows }: { columns: string[]; rows: Array<Ar
       <button type="button" className={css.tableTool} onClick={() => copy('csv')}>
         {copied === 'csv' ? tr('label.copiedDone') : tr('block.copyCsv')}
       </button>
+      <StatusAnnouncer message={live.message} politeness="polite" />
     </div>
   )
 }
 
-/** `types: ["bar"]` cell: an inline 0-100 track with the value printed on it. */
+/** `types: ["bar"]` cell: an inline 0-100 track with a separated tabular value. */
 function CellBar({ cell }: { cell: TableCell }) {
   const n = parseSortableNumber(cell)
   const pct = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0
   return (
     <span className={css.cellBar}>
-      <span className={css.cellBarFill} style={{ width: `${pct}%` }} />
+      <span className={css.cellBarTrack} aria-hidden="true">
+        <span className={css.cellBarFill} style={{ width: `${pct}%` }} />
+      </span>
       <span className={css.cellBarText}>{renderInline(tableCellText(cell), false)}</span>
     </span>
   )
 }
 
-export const TableNode = memo(function TableNode({ node, renderDetail, filterValue, sortValue }: {
+const EMPTY_TABLE_TYPES: NonNullable<GenuiTable['types']> = []
+
+function compareTableRows(a: GenuiTable['rows'][number], b: GenuiTable['rows'][number], col: number, dir: 1 | -1): number {
+  const an = parseSortableNumber(a[col])
+  const bn = parseSortableNumber(b[col])
+  if (Number.isFinite(an) && Number.isFinite(bn) && an !== bn) return (an - bn) * dir
+  if (Number.isFinite(an) !== Number.isFinite(bn)) return Number.isFinite(an) ? -dir : dir
+  const as = tableCellText(a[col])
+  const bs = tableCellText(b[col])
+  return (as < bs ? -1 : as > bs ? 1 : 0) * dir
+}
+
+export const TableNode = memo(function TableNode({ node, renderDetail, filterValue, sortValue, selection, setField, setViewFocus }: {
   node: GenuiTable
   /** Live value of `node.filter`: substring-match rows locally. */
   filterValue?: string | undefined
   /** Live value of `node.sortField`: a column header to sort by. */
   sortValue?: string | undefined
+  /** Keep unrelated form edits out of this memoized table. */
+  selection?: string | undefined
+  setField?: AnswersState['setField'] | undefined
+  setViewFocus?: AnswersState['setViewFocus']
   /** Renders a row's detail nodes. Supplied by render-node so the table never
    *  has to import the renderer back (import cycle). The details lookup index
    *  identifies the occurrence even when rows are sorted or arrays are reused. */
   renderDetail?: ((items: NonNullable<GenuiTable['details']>[number] & object[], detailIndex: number) => ReactNode) | undefined
 }) {
   useT()
-  const columns = node.columns.slice(0, GENUI_LIMITS.maxTableCols)
-  const rows = tableRowsForDetails<GenuiTable['rows'][number]>(node)
-  const types = node.types ?? []
+  const columns = useMemo(() => node.columns.slice(0, GENUI_LIMITS.maxTableCols), [node.columns])
+  const rows = useMemo(() => tableRowsForDetails<GenuiTable['rows'][number]>(node), [node])
+  const types = node.types ?? EMPTY_TABLE_TYPES
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set())
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
+  const [localSelectedRow, setLocalSelectedRow] = useState('')
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const [overflow, setOverflow] = useState<{ left: boolean; right: boolean }>({ left: false, right: false })
+  const shouldWrap = node.wrap !== false
+  const selectCol = node.selectColumn ?? 0
+  const selectedRowValue = node.id !== undefined ? (selection ?? '') : localSelectedRow
+  const canSelectRow = node.id !== undefined || setViewFocus !== undefined
+  const toggleRowSelection = useCallback((row: GenuiTable['rows'][number]) => {
+    if (!canSelectRow) return
+    const cellValue = tableCellText(row[selectCol] ?? row[0]).trim()
+    if (cellValue === '') return
+    const next = selectedRowValue === cellValue ? '' : cellValue
+    if (node.id !== undefined) {
+      setField?.(node.id, next)
+    } else {
+      setLocalSelectedRow(next)
+    }
+    setViewFocus?.(next === '' ? null : {
+      ...(node.id !== undefined ? { nodeId: node.id } : {}),
+      nodeType: 'table',
+      label: cellValue,
+    })
+  }, [setField, setViewFocus, canSelectRow, node.id, selectCol, selectedRowValue])
 
-  const compare = (a: GenuiTable['rows'][number], b: GenuiTable['rows'][number], col: number, dir: 1 | -1): number => {
-    const an = parseSortableNumber(a[col])
-    const bn = parseSortableNumber(b[col])
-    if (Number.isFinite(an) && Number.isFinite(bn) && an !== bn) return (an - bn) * dir
-    if (Number.isFinite(an) !== Number.isFinite(bn)) return Number.isFinite(an) ? -dir : dir
-    const as = tableCellText(a[col])
-    const bs = tableCellText(b[col])
-    return (as < bs ? -1 : as > bs ? 1 : 0) * dir
-  }
+  const syncOverflow = useCallback(() => {
+    const el = wrapRef.current
+    if (el === null) return
+    const left = el.scrollLeft > 1
+    const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 1
+    setOverflow(prev => (prev.left === left && prev.right === right ? prev : { left, right }))
+  }, [])
 
-  // Group header rows: with `types[0] === 'group'`, a row whose first cell is
-  // filled and every other cell empty opens a section. Data rows after it are
-  // its CHILDREN — indented, counted, and collapsible — so the relationship is
-  // unmistakable instead of "one more row at the same level".
-  const isGroupRow = (row: GenuiTable['rows'][number]): boolean => isTableGroupHeaderRow(row, types)
+  useLayoutEffect(() => {
+    const el = wrapRef.current
+    if (el === null) return
+    syncOverflow()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(syncOverflow)
+    ro.observe(el)
+    const tableEl = el.querySelector('table')
+    if (tableEl !== null) ro.observe(tableEl)
+    return () => ro.disconnect()
+  }, [syncOverflow, columns.length, rows.length, shouldWrap])
 
   // Local filtering (bound control): the model ships the full data set once and
   // the reader narrows it live — no round trip, no re-generation.
   const needle = filterValue?.trim().toLowerCase()
-  const filtered = needle === undefined || needle === ''
-    ? rows.map((row, index) => ({ row, index }))
-    : rows.map((row, index) => ({ row, index })).filter(({ row }) => {
-      const cells = node.filterColumn === undefined
-        ? row
-        : [row[node.filterColumn]]
-      return cells.some(cell => tableCellText(cell).toLowerCase().includes(needle))
-    })
-  const visibleRows = filtered.map(entry => entry.row)
-  const hiddenCount = rows.length - visibleRows.length
+  const { filtered, visibleRows, hiddenCount } = useMemo(() => {
+    const matched = needle === undefined || needle === ''
+      ? rows.map((row, index) => ({ row, index }))
+      : rows.map((row, index) => ({ row, index })).filter(({ row }) => {
+        const cells = node.filterColumn === undefined
+          ? row
+          : [row[node.filterColumn]]
+        return cells.some(cell => tableCellText(cell).toLowerCase().includes(needle))
+      })
+    const visible = matched.map(entry => entry.row)
+    return { filtered: matched, visibleRows: visible, hiddenCount: rows.length - visible.length }
+  }, [rows, needle, node.filterColumn])
 
   interface Section { header: { row: GenuiTable['rows'][number]; index: number } | null; children: Array<{ row: GenuiTable['rows'][number]; index: number; visibleIndex: number }> }
-  const sections: Section[] = []
+  // Group header rows: with `types[0] === 'group'`, a row whose first cell is
+  // filled and every other cell empty opens a section. Data rows after it are
+  // its CHILDREN — indented, counted, and collapsible — so the relationship is
+  // unmistakable instead of "one more row at the same level".
   // Details and local state belong to the original row, not its filtered
   // position. Keep the latter separately for the displayed index column.
-  filtered.forEach(({ row, index }, visibleIndex) => {
-    if (isGroupRow(row)) { sections.push({ header: { row, index }, children: [] }); return }
-    if (sections.length === 0 || sections[sections.length - 1]!.header === null) {
-      if (sections.length === 0) sections.push({ header: null, children: [] })
-    }
-    sections[sections.length - 1]!.children.push({ row, index, visibleIndex })
-  })
+  const sections = useMemo(() => {
+    const next: Section[] = []
+    filtered.forEach(({ row, index }, visibleIndex) => {
+      if (isTableGroupHeaderRow(row, types)) { next.push({ header: { row, index }, children: [] }); return }
+      if (next.length === 0 || next[next.length - 1]!.header === null) {
+        if (next.length === 0) next.push({ header: null, children: [] })
+      }
+      next[next.length - 1]!.children.push({ row, index, visibleIndex })
+    })
+    return next
+  }, [filtered, types])
 
   // Sorting keeps sections intact: each section's children sort among
   // themselves, so a grouped table can never scramble its own structure.
   // `sortField` is a select whose value is a column header: apply it as the
   // active sort (a click on the header still overrides it).
   const boundSortCol = sortValue === undefined ? -1 : columns.indexOf(sortValue)
-  const effectiveSort = sort !== null ? sort : (boundSortCol >= 0 ? { col: boundSortCol, dir: 1 as const } : null)
+  const effectiveSortCol = sort !== null ? sort.col : (boundSortCol >= 0 ? boundSortCol : null)
+  const effectiveSortDir = sort !== null ? sort.dir : (boundSortCol >= 0 ? (1 as const) : null)
 
-  const sortedSections = sections.map(section => ({
+  const sortedSections = useMemo(() => sections.map(section => ({
     header: section.header,
-    children: effectiveSort === null
+    children: effectiveSortCol === null || effectiveSortDir === null
       ? section.children
-      : [...section.children].sort((a, b) => compare(a.row, b.row, effectiveSort.col, effectiveSort.dir)),
-  }))
+      : [...section.children].sort((a, b) => compareTableRows(a.row, b.row, effectiveSortCol, effectiveSortDir)),
+  })), [sections, effectiveSortCol, effectiveSortDir])
 
-  const numeric = numericColumns(visibleRows, columns.length)
+  const numeric = useMemo(() => numericColumns(visibleRows, columns.length), [visibleRows, columns.length])
   const toggleSection = (index: number): void => {
     setCollapsed(prev => {
       const next = new Set(prev)
@@ -332,23 +412,31 @@ export const TableNode = memo(function TableNode({ node, renderDetail, filterVal
       : { col: i, dir: 1 })
   }
   // Optional 合计 footer: sums every numeric column (section headers excluded).
-  const totals = columns.map((_c, j) => {
-    if (!numeric[j]) return null
-    let sum = 0
-    for (const row of visibleRows) {
-      if (isGroupRow(row)) continue
-      const n = parseSortableNumber(row[j])
-      if (Number.isFinite(n)) sum += n
-    }
-    return sum
-  })
-  const hasTotals = node.total === true && totals.some(t => t !== null)
+  const totals = useMemo(() => {
+    if (node.total !== true) return null
+    return columns.map((_c, j) => {
+      if (!numeric[j]) return null
+      let sum = 0
+      for (const row of visibleRows) {
+        if (isTableGroupHeaderRow(row, types)) continue
+        const n = parseSortableNumber(row[j])
+        if (Number.isFinite(n)) sum += n
+      }
+      return sum
+    })
+  }, [node.total, columns, numeric, visibleRows, types])
+  const hasTotals = totals !== null && totals.some(t => t !== null)
   const formatTotal = (n: number): string =>
     Number.isInteger(n) ? n.toLocaleString('en-US') : String(Math.round(n * 100) / 100)
 
   const renderCell = (cell: TableCell, j: number, rowIndex: number): ReactNode => {
     const type = types[j]
     const wrap = cellWrapClass(cell)
+    const isIndex = type === 'index'
+    const isNumeric = numeric[j] || type === 'num'
+    const isDate = typeof cell === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(cell)
+    const isCompactTyped = isIndex || type === 'badge' || type === 'delta' || type === 'bar' || type === 'spark' || type === 'ring'
+    const keepTogether = shouldWrap && !wrap && (isNumeric || isDate || isCompactTyped)
     const tone = type === 'delta'
       ? (tableCellText(cell).trim().startsWith('-') ? 'down' : 'up')
       : deltaTone(tableCellText(cell))
@@ -358,14 +446,27 @@ export const TableNode = memo(function TableNode({ node, renderDetail, filterVal
     return (
       <td
         key={j}
-        className={[numeric[j] || type === 'num' ? css.tdNum : undefined, wrap]
+        className={[
+          isNumeric ? css.tdNum : undefined,
+          isIndex ? css.tdIndex : undefined,
+          keepTogether ? css.tdNumNowrap : undefined,
+          wrap,
+        ]
           .filter(part => part !== undefined)
           .join(' ') || undefined}
       >
         {type === 'badge'
-          ? <span className={[css.cellBadge, pillTone === null ? undefined : css[pillTone]]
+          ? (
+            <span className={[css.cellBadge, pillTone === null ? undefined : css[pillTone]]
               .filter(part => part !== undefined)
-              .join(' ')}>{renderInline(tableCellText(cell), true)}</span>
+              .join(' ')}
+            >
+              {pillTone === 'success' && <span className={css.cellBadgeDot} aria-hidden="true" />}
+              {pillTone === 'warn' && <span className={css.cellBadgeIcon} aria-hidden="true">▲</span>}
+              {pillTone === 'danger' && <span className={css.cellBadgeIcon} aria-hidden="true">✕</span>}
+              <span>{renderInline(tableCellText(cell), true)}</span>
+            </span>
+          )
           : type === 'bar'
             ? <CellBar cell={cell} />
             : type === 'spark'
@@ -383,27 +484,47 @@ export const TableNode = memo(function TableNode({ node, renderDetail, filterVal
   }
 
   return (
-    <div className={`${css.tableWrap}${node.wrap === true ? ` ${css.tableWrapProse}` : ''}`}>
-      {node.export === true && <TableExportChips columns={columns} rows={rows} />}
-      <table className={css.table}>
-        <thead>
-          <tr>
-            {columns.map((c, i) => (
-              <th
-                key={i}
-                className={[numeric[i] ? css.thNum : undefined, cellWrapClass(c)]
-                  .filter(part => part !== undefined)
-                  .join(' ') || undefined}
-                aria-sort={sort !== null && sort.col === i ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
-              >
-                <button type="button" className={css.thSort} onClick={() => clickHeader(i)}>
-                  {renderInline(c, false)}
-                  {sort !== null && sort.col === i && <span className={css.thSortMark} aria-hidden>{sort.dir === 1 ? ' ▲' : ' ▼'}</span>}
-                </button>
-              </th>
-            ))}
-          </tr>
-        </thead>
+    <div
+      className={css.tableFrame}
+      data-overflow-left={overflow.left ? 'true' : undefined}
+      data-overflow-right={overflow.right ? 'true' : undefined}
+    >
+      <div
+        ref={wrapRef}
+        className={`${css.tableWrap}${shouldWrap ? ` ${css.tableWrapProse}` : ''}`}
+        onScroll={syncOverflow}
+      >
+        {node.export === true && <TableExportChips columns={columns} rows={rows} />}
+        <table className={css.table}>
+          <thead>
+            <tr>
+              {columns.map((c, i) => (
+                <th
+                  key={i}
+                  className={[
+                    numeric[i] || types[i] === 'num' ? css.thNum : undefined,
+                    types[i] === 'index' ? css.thIndex : undefined,
+                    cellWrapClass(c),
+                  ]
+                    .filter(part => part !== undefined)
+                    .join(' ') || undefined}
+                  aria-sort={sort !== null && sort.col === i ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
+                >
+                  <button type="button" className={css.thSort} onClick={() => clickHeader(i)}>
+                    <span className={css.thSortLabel}>{renderInline(c, false)}</span>
+                    {sort !== null && sort.col === i
+                      ? <span className={css.thSortMark} aria-hidden="true">{sort.dir === 1 ? '▲' : '▼'}</span>
+                      : (
+                        <svg className={css.thSortIdle} width="8" height="10" viewBox="0 0 8 10" aria-hidden="true" focusable="false">
+                          <path d="M4 1L7 4H1L4 1Z" fill="currentColor" />
+                          <path d="M4 9L1 6H7L4 9Z" fill="currentColor" />
+                        </svg>
+                      )}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
         <tbody>
           {sortedSections.map((section, si) => {
             const headerIndex = section.header?.index ?? si
@@ -436,11 +557,40 @@ export const TableNode = memo(function TableNode({ node, renderDetail, filterVal
                   </tr>
                 )}
                 {!isCollapsed && section.children.map(child => {
-                  const detail = node.details?.[child.index] ?? null
+                  const rawDetail = node.details?.[child.index] ?? null
+                  const detail = rawDetail !== null && rawDetail.length > 0 ? rawDetail : null
                   const open = expanded.has(child.index)
+                  const rowKeyValue = tableCellText(child.row[selectCol] ?? child.row[0]).trim()
+                  const isRowSelected = canSelectRow && rowKeyValue !== '' && selectedRowValue === rowKeyValue
+                  const rowClassName = [
+                    section.header === null ? undefined : css.groupChild,
+                    node.id !== undefined ? css.tableRowSelectable : undefined,
+                    isRowSelected ? css.tableRowSelected : undefined,
+                  ].filter(Boolean).join(' ') || undefined
+                  const onRowClick = canSelectRow
+                    ? (event: ReactMouseEvent<HTMLTableRowElement>) => {
+                      if (event.target instanceof Element && event.target.closest('a, button, input, select, textarea')) return
+                      toggleRowSelection(child.row)
+                    }
+                    : undefined
+                  const onRowKeyDown = node.id !== undefined
+                    ? (event: ReactKeyboardEvent<HTMLTableRowElement>) => {
+                      if (event.target !== event.currentTarget) return
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      toggleRowSelection(child.row)
+                    }
+                    : undefined
                   return (
                     <Fragment key={child.index}>
-                      <tr className={section.header === null ? undefined : css.groupChild}>
+                      <tr
+                        className={rowClassName}
+                        tabIndex={node.id !== undefined ? 0 : undefined}
+                        aria-selected={node.id !== undefined ? isRowSelected : (isRowSelected ? true : undefined)}
+                        data-genui-row-selected={isRowSelected ? 'true' : undefined}
+                        onClick={onRowClick}
+                        onKeyDown={onRowKeyDown}
+                      >
                         {child.row.slice(0, columns.length).map((cell, j) => (
                           j === 0 && detail !== null
                             ? (
@@ -452,12 +602,13 @@ export const TableNode = memo(function TableNode({ node, renderDetail, filterVal
                                     label: tableCellText(cell).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'),
                                   })}
                                   aria-expanded={open}
-                                  onClick={() => toggleDetail(child.index)}
+                                  onClick={event => { event.stopPropagation(); toggleDetail(child.index) }}
                                 >
                                   <span className={css.detailChevron} data-open={open} aria-hidden>▸</span>
                                 </button>
                                 <span className={css.detailContent} onClick={event => {
                                   if (event.target instanceof Element && event.target.closest('a, button')) return
+                                  event.stopPropagation()
                                   toggleDetail(child.index)
                                 }}>
                                   {renderInline(tableCellText(cell), true)}
@@ -501,7 +652,8 @@ export const TableNode = memo(function TableNode({ node, renderDetail, filterVal
             </tr>
           </tfoot>
         )}
-      </table>
+        </table>
+      </div>
     </div>
   )
 })
@@ -519,11 +671,11 @@ interface TipState { x: number; y: number; rows: TipRow[] }
 function useChartTip(): {
   tip: TipState | null
   show: (event: ReactMouseEvent<Element>, rows: TipRow[]) => void
+  showForElement: (target: Element, rows: TipRow[]) => void
   hide: () => void
 } {
   const [tip, setTip] = useState<TipState | null>(null)
-  const show = useCallback((event: ReactMouseEvent<Element>, rows: TipRow[]) => {
-    const target = event.currentTarget as Element
+  const showForElement = useCallback((target: Element, rows: TipRow[]) => {
     const host = target.closest('[data-genui-chart], [data-genui-line], [data-genui-donut]')
     if (host === null) return
     const hostRect = host.getBoundingClientRect()
@@ -534,14 +686,33 @@ function useChartTip(): {
       rows,
     })
   }, [])
+  const show = useCallback((event: ReactMouseEvent<Element>, rows: TipRow[]) => {
+    const target = event.currentTarget
+    const host = target.closest('[data-genui-line]')
+    if (host && event.clientY !== 0) {
+      const rect = host.getBoundingClientRect()
+      setTip({ x: event.clientX - rect.left, y: event.clientY - rect.top, rows })
+      return
+    }
+    showForElement(target, rows)
+  }, [showForElement])
   const hide = useCallback(() => setTip(null), [])
-  return { tip, show, hide }
+  return { tip, show, showForElement, hide }
 }
 
 function ChartTip({ tip }: { tip: TipState | null }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    const parent = el?.offsetParent
+    if (!el || !tip || !parent) return
+    const half = el.offsetWidth / 2
+    el.style.left = `${Math.max(half, Math.min(tip.x, parent.clientWidth - half))}px`
+    el.style.top = `${tip.y < el.offsetHeight + 10 ? tip.y + el.offsetHeight + 20 : tip.y}px`
+  }, [tip])
   if (tip === null) return null
   return (
-    <div className={css.chartTip} style={{ left: `${tip.x}px`, top: `${tip.y}px` }} role="tooltip">
+    <div ref={ref} className={css.chartTip} style={{ left: `${tip.x}px`, top: `${tip.y}px` }} role="tooltip">
       {tip.rows.map(([label, value], i) => (
         <span key={`${label}-${i}`} className={css.chartTipRow}>
           <span>{renderInline(label)}</span>
@@ -631,17 +802,79 @@ function YAxis({ ticks, lo, span }: { ticks: number[]; lo: number; span: number 
 }
 
 /** Chart: bars (default), line (trend), or donut (share); multi-series bars via `series`. */
-export const ChartNode = memo(function ChartNode({ chart, filterValue }: {
+export const ChartNode = memo(function ChartNode({ chart, filterValue, answers }: {
   chart: GenuiChart
   /** Live value of the control bound via `chart.filter`; keeps matching
    *  categories only (label substring), so a chart is explorable locally. */
   filterValue?: string | undefined
+  /** Optional block answers for category click cross-linking and silent viewFocus. */
+  answers?: AnswersState | undefined
 }) {
+  const t = useT()
+  const outcome = useCardResult()
+  const boxRef = useRef<HTMLDivElement | null>(null)
+  const [zoomed, setZoomed] = useState(false)
+  const [localSelected, setLocalSelected] = useState('')
   const filtered = useMemo(() => applyChartFilter(chart, filterValue), [chart, filterValue])
   const kind = filtered.kind ?? 'bars'
-  if (kind === 'donut') return <DonutNode chart={filtered} />
-  if (kind === 'line') return <LineChartNode chart={filtered} />
-  return <BarsNode chart={filtered} />
+  const isSvgKind = kind === 'line' || kind === 'donut'
+  const selected = chart.id !== undefined ? (answers?.fields[chart.id] ?? '') : localSelected
+  const selectable = chart.id !== undefined || answers?.setViewFocus !== undefined
+  const onToggleItem = useCallback((label: string, value?: string) => {
+    if (!selectable) return
+    const trimmed = label.trim()
+    if (trimmed === '') return
+    const next = selected === trimmed ? '' : trimmed
+    if (chart.id !== undefined) {
+      answers?.setField(chart.id, next)
+    } else {
+      setLocalSelected(next)
+    }
+    answers?.setViewFocus?.(next === '' ? null : {
+      ...(chart.id !== undefined ? { nodeId: chart.id } : {}),
+      nodeType: 'chart',
+      label: trimmed,
+      ...(value !== undefined && value !== '' ? { value } : {}),
+    })
+  }, [answers, chart.id, selectable, selected])
+
+  const openZoom = (): void => setZoomed(true)
+
+  const exportSvg = useCallback(() => {
+    const svg = boxRef.current?.querySelector<SVGSVGElement>('[data-genui-chart] svg')
+    const ok = svg !== null && svg !== undefined && exportSvgElementAsSvg(svg, `chart-${kind}`)
+    if (ok) outcome('export')
+  }, [kind, outcome])
+
+  const exportPng = useCallback(async () => {
+    const svg = boxRef.current?.querySelector<SVGSVGElement>('[data-genui-chart] svg')
+    const ok = svg !== null && svg !== undefined && await exportSvgElementAsPng(svg, `chart-${kind}`)
+    if (ok) outcome('export')
+  }, [kind, outcome])
+
+  const content = kind === 'donut'
+    ? <DonutNode chart={filtered} selected={selected} selectable={selectable} onToggleItem={onToggleItem} />
+    : kind === 'line'
+      ? <LineChartNode chart={filtered} selected={selected} selectable={selectable} onToggleItem={onToggleItem} />
+      : <BarsNode chart={filtered} selected={selected} selectable={selectable} onToggleItem={onToggleItem} />
+
+  return (
+    <div ref={boxRef} className={zoomCss.chartBox}>
+      {content}
+      <div className={zoomCss.chartActions}>
+        <ChartZoomButton onClick={openZoom} />
+      </div>
+      <MermaidZoomDialog
+        title={t('block.chartZoomTitle')}
+        open={zoomed}
+        onClose={() => setZoomed(false)}
+        onExportSvg={isSvgKind ? exportSvg : undefined}
+        onExportPng={isSvgKind ? exportPng : undefined}
+      >
+        {content}
+      </MermaidZoomDialog>
+    </div>
+  )
 })
 
 /** Keep the categories whose label matches the bound filter (case-insensitive).
@@ -700,9 +933,26 @@ function alignChartSeries(series: Array<{ data: GenuiChart['data'] }>): { labels
 /** Bars: one column per datum (grouped bars when `series` is present).
  *  Single-series bars render against a true zero line, so negative values
  *  draw downward instead of clamping to zero height. */
-export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart }) {
+export const BarsNode = memo(function BarsNode({ chart, selected = '', selectable = false, onToggleItem }: {
+  chart: GenuiChart
+  selected?: string | undefined
+  selectable?: boolean | undefined
+  onToggleItem?: ((label: string, value?: string) => void) | undefined
+}) {
+  const itemSelectionClass = (base: string | undefined, label: string): string => {
+    const isSel = selected !== '' && selected === label
+    const isDim = selected !== '' && selected !== label
+    return [base, selectable ? css.chartItemSelectable : undefined, isSel ? css.chartItemSelected : undefined, isDim ? css.chartItemDimmed : undefined].filter(Boolean).join(' ')
+  }
+  const handleSelectKey = (event: ReactKeyboardEvent<Element>, label: string, valueStr?: string): boolean => {
+    if (!selectable || onToggleItem === undefined) return false
+    if (event.key !== 'Enter' && event.key !== ' ') return false
+    event.preventDefault()
+    onToggleItem(label, valueStr)
+    return true
+  }
   useT()
-  const { tip, show, hide } = useChartTip()
+  const { tip, show, showForElement, hide } = useChartTip()
   const grouped = chart.series !== undefined ? chart.series.slice(0, GENUI_LIMITS.maxPlotSeries) : undefined
   const isGrouped = grouped !== undefined && grouped.length > 0
   const data = chart.data.slice(0, GENUI_LIMITS.maxChartPoints)
@@ -720,10 +970,33 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
   const categoryFractionDigits = labels.map((_label, i) => Math.max(...seriesValues.map(values => fractionDigits(values[i] ?? 0)), 0))
   const positiveMax = stacked ? Math.max(...categoryTotals, 0) : Math.max(...flat, 0)
 
+  const chartUid = useId().replace(/:/g, '')
+  const summaryId = `genui-bars-summary-${chartUid}`
+  const focusableCount = isGrouped
+    ? labels.reduce((acc, _l, i) => acc + seriesValues.reduce((s, values) => s + (values[i] === null || values[i] === undefined ? 0 : 1), 0), 0)
+    : labels.length
+  const [activeIdx, setActiveIdx] = useState(0)
+  const itemId = useCallback((idx: number) => `genui-bars-item-${chartUid}-${idx}`, [chartUid])
+  const roving = useRovingTabIndex({
+    count: focusableCount,
+    activeIndex: activeIdx,
+    onSelect: setActiveIdx,
+    orientation: 'both',
+    getItemId: itemId,
+  })
+  const summaryItems = useMemo(() => labels.map((label, i) => ({
+    label,
+    value: isGrouped
+      ? grouped.map((g, si) => `${g.label}: ${seriesValues[si]?.[i] ?? '—'}`).join(', ')
+      : String(data[i]?.value ?? ''),
+  })), [labels, isGrouped, grouped, seriesValues, data])
+  let itemIdx = 0
+
   // Horizontal: label column + one track per series. The axis is always
   // 0..max (a horizontal track has no zero line to cross).
   if (chart.horizontal === true) {
     const scale = Math.max(positiveMax, 1)
+    const hSummary = tr('block.chart.barsAria', { count: labels.length })
     const legend = isGrouped
       ? (
         <div className={css.chartLegend}>
@@ -737,7 +1010,7 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
       )
       : null
     return (
-      <div className={css.chart} data-genui-chart="bars" role="img" aria-label={tr('block.chart.barsAria', { count: labels.length })} onMouseLeave={hide}>
+      <div className={css.chart} data-genui-chart="bars" role="group" aria-label={hSummary} aria-describedby={summaryId} onMouseLeave={hide}>
         <div className={css.hbars}>
           {labels.map((label, i) => (
             <div key={i} className={css.hbarRow}>
@@ -748,16 +1021,29 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
                     <div className={css.hbarTrack} title={`${label}: ${formatChartValue(categoryTotals[i] ?? 0, categoryFractionDigits[i] ?? 0)}`}>
                       {seriesValues.map((values, si) => {
                         if (values[i] === null) return null
+                        const idx = itemIdx++
                         const v = Math.max(0, values[i] ?? 0)
                         const total = categoryTotals[i] ?? 0
                         const width = total === 0 ? 0 : (v / total) * Math.max(0, Math.min(100, (total / scale) * 100))
+                        const rows: TipRow[] = [[grouped[si]!.label, String(v)], [tr('block.total'), formatChartValue(total, categoryFractionDigits[i] ?? 0)]]
                         return (
                           <div
                             key={si}
-                            className={css.hbarSeg}
+                            id={itemId(idx)}
+                            role="graphics-symbol img"
+                            tabIndex={roving.getTabIndex(idx)}
+                            className={itemSelectionClass(css.hbarSeg, label)}
+                            data-genui-chart-item=""
+                            data-selected={selected === label ? 'true' : undefined}
+                            aria-pressed={selectable ? selected === label : undefined}
+                            aria-label={`${label}, ${grouped[si]!.label}: ${v}`}
                             style={{ width: `${width}%`, background: colors[si] }}
-                            onMouseEnter={event => show(event, [[grouped[si]!.label, String(v)], [tr('block.total'), formatChartValue(total, categoryFractionDigits[i] ?? 0)]])}
-                            onMouseMove={event => show(event, [[grouped[si]!.label, String(v)], [tr('block.total'), formatChartValue(total, categoryFractionDigits[i] ?? 0)]])}
+                            onClick={selectable ? () => onToggleItem?.(label, String(v)) : undefined}
+                            onMouseEnter={event => show(event, rows)}
+                            onMouseMove={event => show(event, rows)}
+                            onFocus={event => { setActiveIdx(idx); showForElement(event.currentTarget, rows) }}
+                            onBlur={hide}
+                            onKeyDown={event => { if (event.key === 'Escape') { hide(); return } if (handleSelectKey(event, label, String(v))) return; roving.onKeyDown(event) }}
                           />
                         )
                       })}
@@ -765,15 +1051,28 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
                   )
                   : seriesValues.map((values, si) => {
                     if (values[i] === null) return <div key={si} className={css.hbarTrack} />
+                    const idx = itemIdx++
                     const v = values[i] ?? 0
                     const width = Math.max(0, Math.min(100, (Math.max(0, v) / scale) * 100))
+                    const rows: TipRow[] = isGrouped ? [[grouped[si]!.label, String(v)], [tr('block.total'), formatChartValue(categoryTotals[i] ?? 0, categoryFractionDigits[i] ?? 0)]] : [[label, String(v)]]
                     return (
                       <div key={si} className={css.hbarTrack}>
                         <div
-                          className={css.hbarFill}
+                          id={itemId(idx)}
+                          role="graphics-symbol img"
+                          tabIndex={roving.getTabIndex(idx)}
+                          className={itemSelectionClass(css.hbarFill, label)}
+                          data-genui-chart-item=""
+                          data-selected={selected === label ? 'true' : undefined}
+                          aria-pressed={selectable ? selected === label : undefined}
+                          aria-label={isGrouped ? `${label}, ${grouped[si]!.label}: ${v}` : `${label}: ${v}`}
                           style={{ width: `${width}%`, background: colors[si] }}
-                          onMouseEnter={event => show(event, isGrouped ? [[grouped[si]!.label, String(v)], [tr('block.total'), formatChartValue(categoryTotals[i] ?? 0, categoryFractionDigits[i] ?? 0)]] : [[label, String(v)]])}
-                          onMouseMove={event => show(event, isGrouped ? [[grouped[si]!.label, String(v)], [tr('block.total'), formatChartValue(categoryTotals[i] ?? 0, categoryFractionDigits[i] ?? 0)]] : [[label, String(v)]])}
+                          onClick={selectable ? () => onToggleItem?.(label, String(v)) : undefined}
+                          onMouseEnter={event => show(event, rows)}
+                          onMouseMove={event => show(event, rows)}
+                          onFocus={event => { setActiveIdx(idx); showForElement(event.currentTarget, rows) }}
+                          onBlur={hide}
+                          onKeyDown={event => { if (event.key === 'Escape') { hide(); return } if (handleSelectKey(event, label, String(v))) return; roving.onKeyDown(event) }}
                         />
                       </div>
                     )
@@ -789,6 +1088,7 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
         </div>
         {legend}
         <ChartTip tip={tip} />
+        <ChartDataSummary id={summaryId} items={summaryItems} />
       </div>
     )
   }
@@ -804,7 +1104,7 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
   const zero = pct(0)
   const summary = tr('block.chart.barsSummary', { count: labels.length, max: formatTick(Math.max(...flat, 0)) })
   return (
-    <div className={css.chart} data-genui-chart="bars" role="img" aria-label={summary} onMouseLeave={hide}>
+    <div className={css.chart} data-genui-chart="bars" role="group" aria-label={summary} aria-describedby={summaryId} onMouseLeave={hide}>
       <ChartTip tip={tip} />
       <div className={css.chartBody}>
         <YAxis ticks={ticks} lo={lo} span={span} />
@@ -826,6 +1126,7 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
                       {grouped.map((entry, si) => {
                         const raw = seriesValues[si]?.[i]
                         if (raw === null || raw === undefined) return null
+                        const idx = itemIdx++
                         const v = Math.max(0, raw)
                         const total = categoryTotals[i] ?? 0
                         const segHeight = total === 0 ? 0 : (v / total) * pct(total)
@@ -833,10 +1134,21 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
                         return (
                           <div
                             key={si}
-                            className={css.stackSeg}
+                            id={itemId(idx)}
+                            role="graphics-symbol img"
+                            tabIndex={roving.getTabIndex(idx)}
+                            className={itemSelectionClass(css.stackSeg, label)}
+                            data-genui-chart-item=""
+                            data-selected={selected === label ? 'true' : undefined}
+                            aria-pressed={selectable ? selected === label : undefined}
+                            aria-label={`${label}, ${entry.label}: ${raw}`}
                             style={{ height: total === 0 ? '0%' : `${(v / total) * 100}%`, background: colors[si] }}
+                            onClick={selectable ? () => onToggleItem?.(label, String(raw)) : undefined}
                             onMouseEnter={event => show(event, rows)}
                             onMouseMove={event => show(event, rows)}
+                            onFocus={event => { setActiveIdx(idx); showForElement(event.currentTarget, rows) }}
+                            onBlur={hide}
+                            onKeyDown={event => { if (event.key === 'Escape') { hide(); return } if (handleSelectKey(event, label, String(raw))) return; roving.onKeyDown(event) }}
                           >
                             {segHeight >= 11 && <span className={css.stackValue}>{raw}</span>}
                           </div>
@@ -851,18 +1163,31 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
                     {grouped.map((entry, si) => {
                       const value = seriesValues[si]?.[i]
                       if (value === null || value === undefined) return <div key={si} className={css.groupedBar} />
+                      const idx = itemIdx++
                       const v = value
+                      const rows: TipRow[] = [[entry.label, String(value)], [tr('block.total'), formatChartValue(categoryTotals[i] ?? 0, categoryFractionDigits[i] ?? 0)]]
                       return (
                         <div key={si} className={css.groupedBar}>
                           {showValues && <span className={css.groupValue}>{String(value)}</span>}
                           <div
-                            className={css.groupedFill}
+                            id={itemId(idx)}
+                            role="graphics-symbol img"
+                            tabIndex={roving.getTabIndex(idx)}
+                            className={itemSelectionClass(css.groupedFill, label)}
+                            data-genui-chart-item=""
+                            data-selected={selected === label ? 'true' : undefined}
+                            aria-pressed={selectable ? selected === label : undefined}
+                            aria-label={`${label}, ${entry.label}: ${value}`}
                             style={{
                               height: `${Math.max(0, pct(Math.max(0, v)))}%`,
                               background: colors[si],
                             }}
-                            onMouseEnter={event => show(event, [[entry.label, String(value)], [tr('block.total'), formatChartValue(categoryTotals[i] ?? 0, categoryFractionDigits[i] ?? 0)]])}
-                            onMouseMove={event => show(event, [[entry.label, String(value)], [tr('block.total'), formatChartValue(categoryTotals[i] ?? 0, categoryFractionDigits[i] ?? 0)]])}
+                            onClick={selectable ? () => onToggleItem?.(label, String(value)) : undefined}
+                            onMouseEnter={event => show(event, rows)}
+                            onMouseMove={event => show(event, rows)}
+                            onFocus={event => { setActiveIdx(idx); showForElement(event.currentTarget, rows) }}
+                            onBlur={hide}
+                            onKeyDown={event => { if (event.key === 'Escape') { hide(); return } if (handleSelectKey(event, label, String(value))) return; roving.onKeyDown(event) }}
                           />
                         </div>
                       )
@@ -870,24 +1195,38 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
                   </div>
                 )
                 : (() => {
+                  const idx = itemIdx++
                   const v = seriesValues[0]![i] ?? 0
                   const top = Math.max(pct(v), zero)
                   const bottom = Math.min(pct(v), zero)
+                  const valStr = String(data[i]?.value ?? '')
+                  const rows: TipRow[] = [[label, valStr]]
                   return (
                     <>
                       {showValues && (
-                        <span className={css.barValue} style={{ bottom: `calc(${top}% + 4px)` }}>{String(data[i]?.value ?? '')}</span>
+                        <span className={css.barValue} style={{ bottom: `calc(${top}% + 4px)` }}>{valStr}</span>
                       )}
                       <div
-                        className={css.barFill}
+                        id={itemId(idx)}
+                        role="graphics-symbol img"
+                        tabIndex={roving.getTabIndex(idx)}
+                        className={itemSelectionClass(css.barFill, label)}
+                        data-genui-chart-item=""
+                        data-selected={selected === label ? 'true' : undefined}
+                        aria-pressed={selectable ? selected === label : undefined}
+                        aria-label={`${label}: ${valStr}`}
                         style={{
                           bottom: `${bottom}%`,
                           height: `${Math.max(top - bottom, 0.6)}%`,
                           ...(v < 0 ? { borderRadius: '0 0 5px 5px' } : {}),
                           ...(data[i]?.color !== undefined ? { background: data[i]!.color } : {}),
                         }}
-                        onMouseEnter={event => show(event, [[label, String(data[i]?.value ?? '')]])}
-                        onMouseMove={event => show(event, [[label, String(data[i]?.value ?? '')]])}
+                        onClick={selectable ? () => onToggleItem?.(label, valStr) : undefined}
+                        onMouseEnter={event => show(event, rows)}
+                        onMouseMove={event => show(event, rows)}
+                        onFocus={event => { setActiveIdx(idx); showForElement(event.currentTarget, rows) }}
+                        onBlur={hide}
+                        onKeyDown={event => { if (event.key === 'Escape') { hide(); return } if (handleSelectKey(event, label, valStr)) return; roving.onKeyDown(event) }}
                       />
                     </>
                   )
@@ -909,16 +1248,23 @@ export const BarsNode = memo(function BarsNode({ chart }: { chart: GenuiChart })
           ))}
         </div>
       )}
+      <ChartDataSummary id={summaryId} items={summaryItems} />
     </div>
   )
 })
 
 /** Line: responsive polyline with an area wash, nice y ticks and sampled x
  *  labels drawn in SVG at their real size. */
-export const LineChartNode = memo(function LineChartNode({ chart }: { chart: GenuiChart }) {
+export const LineChartNode = memo(function LineChartNode({ chart, selected = '', selectable = false, onToggleItem }: {
+  chart: GenuiChart
+  selected?: string | undefined
+  selectable?: boolean | undefined
+  onToggleItem?: ((label: string, value?: string) => void) | undefined
+}) {
   useT()
   const [ref, measured] = useMeasuredWidth()
-  const { tip, show, hide } = useChartTip()
+  const { tip, show, showForElement, hide } = useChartTip()
+  const [activeCol, setActiveCol] = useState<number | null>(null)
   const gradientId = `genui-line-${useId().replace(/:/g, '')}`
   const grouped = chart.series !== undefined && chart.series.length > 0
     ? chart.series.slice(0, GENUI_LIMITS.maxPlotSeries)
@@ -971,8 +1317,43 @@ export const LineChartNode = memo(function LineChartNode({ chart }: { chart: Gen
     min: formatTick(Math.min(...flat, 0)),
     max: formatTick(Math.max(...flat, 0)),
   })
+  const columnRows = (i: number): TipRow[] => {
+    if (!multi) {
+      const v = seriesValues[0]?.[i]
+      return v === null || v === undefined ? [] : [[labels[i] ?? '', String(v)]]
+    }
+    const entries: TipRow[] = []
+    for (let si = 0; si < seriesValues.length; si++) {
+      const v = seriesValues[si]?.[i]
+      if (v !== null && v !== undefined) entries.push([grouped![si]!.label, String(v)])
+    }
+    if (entries.length > 0) entries.push([tr('block.chart.node'), labels[i] ?? ''])
+    return entries
+  }
+  const handleLeave = (): void => {
+    setActiveCol(null)
+    hide()
+  }
+  const summaryId = `${gradientId}-summary`
+  const dotCount = seriesValues.reduce((acc, values) => acc + values.filter(v => v !== null).length, 0)
+  const [activeDot, setActiveDot] = useState(0)
+  const dotId = useCallback((idx: number) => `${gradientId}-dot-${idx}`, [gradientId])
+  const roving = useRovingTabIndex({
+    count: dotCount,
+    activeIndex: activeDot,
+    onSelect: setActiveDot,
+    orientation: 'both',
+    getItemId: dotId,
+  })
+  const summaryItems = useMemo(() => labels.map((label, i) => ({
+    label,
+    value: multi
+      ? grouped!.map((g, si) => `${g.label}: ${seriesValues[si]?.[i] ?? '—'}`).join(', ')
+      : String(seriesValues[0]?.[i] ?? ''),
+  })), [labels, multi, grouped, seriesValues])
+  let dotIdx = 0
   return (
-    <div className={css.lineChart} data-genui-chart="line" data-genui-line ref={ref} role="img" aria-label={summary} onMouseLeave={hide}>
+    <div className={css.lineChart} data-genui-chart="line" data-genui-line ref={ref} role="group" aria-label={summary} aria-describedby={summaryId} onMouseLeave={handleLeave}>
       <ChartTip tip={tip} />
       <svg width="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
         <defs>
@@ -991,22 +1372,66 @@ export const LineChartNode = memo(function LineChartNode({ chart }: { chart: Gen
           )
         })}
         {area !== null && <path d={area} fill={`url(#${gradientId})`} />}
+        {activeCol !== null && (
+          <line x1={x(activeCol)} x2={x(activeCol)} y1={padT} y2={H - padB} className={css.lineGuide} />
+        )}
         {paths.map((d, si) => <path key={si} d={d} className={css.linePath} style={{ stroke: colors[si] }} />)}
+        {Array.from({ length: pointCount }, (_unused, i) => {
+          const rows = columnRows(i)
+          if (rows.length === 0) return null
+          const leftX = pointCount <= 1 ? padL : i === 0 ? padL : (x(i - 1) + x(i)) / 2
+          const rightX = pointCount <= 1 ? W - padR : i === pointCount - 1 ? W - padR : (x(i) + x(i + 1)) / 2
+          return (
+            <rect
+              key={`hit-${i}`}
+              x={leftX}
+              y={padT}
+              width={Math.max(1, rightX - leftX)}
+              height={innerH}
+              fill="transparent"
+              data-genui-line-hit={i}
+              onMouseEnter={event => { setActiveCol(i); show(event, rows) }}
+              onMouseMove={event => { setActiveCol(i); show(event, rows) }}
+            />
+          )
+        })}
         {seriesValues.map((values, si) => values.map((v, i) => {
           if (v === null) return null
-          const rows: TipRow[] = multi
-            ? [[grouped![si]!.label, String(v)], [tr('block.chart.node'), labels[i] ?? '']]
-            : [[labels[i] ?? '', String(v)]]
+          const idx = dotIdx++
+          const rows = columnRows(i)
+          const label = labels[i] ?? ''
+          const isSel = selected !== '' && selected === label
+          const isDim = selected !== '' && selected !== label
+          const isActive = activeCol === i || isSel
           return (
             <circle
               key={`${si}-${i}`}
+              id={dotId(idx)}
+              role="graphics-symbol img"
+              tabIndex={roving.getTabIndex(idx)}
               cx={x(i)}
               cy={y(v)}
-              r={multi ? 3 : 3.5}
-              className={css.lineDot}
+              r={isActive ? (multi ? 4.5 : 5) : (multi ? 3 : 3.5)}
+              className={[css.lineDot, selectable ? css.chartItemSelectable : undefined, isSel ? css.chartItemSelected : undefined, isDim ? css.chartItemDimmed : undefined].filter(Boolean).join(' ')}
+              data-genui-chart-item=""
+              data-selected={isSel ? 'true' : undefined}
+              aria-pressed={selectable ? isSel : undefined}
+              aria-label={multi ? `${grouped![si]!.label}, ${label}: ${v}` : `${label}: ${v}`}
               style={{ fill: colors[si] }}
-              onMouseEnter={event => show(event, rows)}
-              onMouseMove={event => show(event, rows)}
+              onClick={selectable ? () => onToggleItem?.(label, String(v)) : undefined}
+              onMouseEnter={event => { setActiveCol(i); show(event, rows) }}
+              onMouseMove={event => { setActiveCol(i); show(event, rows) }}
+              onFocus={event => { setActiveDot(idx); setActiveCol(i); showForElement(event.currentTarget, rows) }}
+              onBlur={handleLeave}
+              onKeyDown={event => {
+                if (event.key === 'Escape') { hide(); return }
+                if (selectable && (event.key === 'Enter' || event.key === ' ')) {
+                  event.preventDefault()
+                  onToggleItem?.(label, String(v))
+                  return
+                }
+                roving.onKeyDown(event)
+              }}
             />
           )
         }))}
@@ -1026,15 +1451,21 @@ export const LineChartNode = memo(function LineChartNode({ chart }: { chart: Gen
           ))}
         </div>
       )}
+      <ChartDataSummary id={summaryId} items={summaryItems} />
     </div>
   )
 })
 
 /** Donut: share of total with a center total and a legend that shows each
  *  slice's value AND percentage (the old legend was unstyled text). */
-export const DonutNode = memo(function DonutNode({ chart }: { chart: GenuiChart }) {
+export const DonutNode = memo(function DonutNode({ chart, selected = '', selectable = false, onToggleItem }: {
+  chart: GenuiChart
+  selected?: string | undefined
+  selectable?: boolean | undefined
+  onToggleItem?: ((label: string, value?: string) => void) | undefined
+}) {
   useT()
-  const { tip, show, hide } = useChartTip()
+  const { tip, show, showForElement, hide } = useChartTip()
   const data = chart.data.slice(0, GENUI_LIMITS.maxChartPoints)
   const clamped = data.map(d => ({ ...d, v: Math.max(0, Number(d.value) || 0) }))
   const total = clamped.reduce((s, d) => s + d.v, 0) || 1
@@ -1048,30 +1479,67 @@ export const DonutNode = memo(function DonutNode({ chart }: { chart: GenuiChart 
   const SIZE = 160
   const C = 2 * Math.PI * R
   let offset = 0
+  const donutUid = useId().replace(/:/g, '')
+  const summaryId = `genui-donut-summary-${donutUid}`
   const summary = tr('block.chart.donutSummary', { count: clamped.length, total: totalText })
+  const [activeSlice, setActiveSlice] = useState(0)
+  const sliceId = useCallback((idx: number) => `genui-donut-slice-${donutUid}-${idx}`, [donutUid])
+  const roving = useRovingTabIndex({
+    count: clamped.length,
+    activeIndex: activeSlice,
+    onSelect: setActiveSlice,
+    orientation: 'both',
+    getItemId: sliceId,
+  })
+  const summaryItems = useMemo(() => clamped.map(d => ({
+    label: d.label,
+    value: `${String(d.value)} (${(d.v / total * 100).toFixed(1)}%)`,
+  })), [clamped, total])
   return (
-    <div className={css.donut} data-genui-chart="donut" data-genui-donut role="img" aria-label={summary} onMouseLeave={hide}>
+    <div className={css.donut} data-genui-chart="donut" data-genui-donut role="group" aria-label={summary} aria-describedby={summaryId} onMouseLeave={hide}>
       <ChartTip tip={tip} />
       <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
         <circle cx={SIZE / 2} cy={SIZE / 2} r={R} fill="none" strokeWidth={STROKE} className={css.donutTrack} />
         {clamped.map((d, i) => {
           const frac = d.v / total
           const len = frac * C
+          const isSel = selected !== '' && selected === d.label
+          const isDim = selected !== '' && selected !== d.label
+          const rows: TipRow[] = [[d.label, `${String(d.value)} · ${(frac * 100).toFixed(1)}%`]]
           const el = (
             <circle
               key={i}
+              id={sliceId(i)}
+              role="graphics-symbol img"
+              tabIndex={roving.getTabIndex(i)}
               cx={SIZE / 2}
               cy={SIZE / 2}
               r={R}
               fill="none"
-              strokeWidth={STROKE}
-              className={css.donutSeg}
+              strokeWidth={isSel ? STROKE + 2 : STROKE}
+              className={[css.donutSeg, selectable ? css.chartItemSelectable : undefined, isDim ? css.chartItemDimmed : undefined].filter(Boolean).join(' ')}
+              data-genui-chart-item=""
+              data-selected={isSel ? 'true' : undefined}
+              aria-pressed={selectable ? isSel : undefined}
+              aria-label={`${d.label}: ${String(d.value)} (${(frac * 100).toFixed(1)}%)`}
               style={{ stroke: seriesColor(i, data.length, d.color, chart.palette) ?? 'var(--dsw-alias-state-business-primary, #4f8ef7)' }}
               strokeDasharray={`${len} ${C - len}`}
               strokeDashoffset={-offset}
               transform={`rotate(-90 ${SIZE / 2} ${SIZE / 2})`}
-              onMouseEnter={event => show(event, [[d.label, `${String(d.value)} · ${(frac * 100).toFixed(1)}%`]])}
-              onMouseMove={event => show(event, [[d.label, `${String(d.value)} · ${(frac * 100).toFixed(1)}%`]])}
+              onClick={selectable ? () => onToggleItem?.(d.label, String(d.value)) : undefined}
+              onMouseEnter={event => show(event, rows)}
+              onMouseMove={event => show(event, rows)}
+              onFocus={event => { setActiveSlice(i); showForElement(event.currentTarget, rows) }}
+              onBlur={hide}
+              onKeyDown={event => {
+                if (event.key === 'Escape') { hide(); return }
+                if (selectable && (event.key === 'Enter' || event.key === ' ')) {
+                  event.preventDefault()
+                  onToggleItem?.(d.label, String(d.value))
+                  return
+                }
+                roving.onKeyDown(event)
+              }}
             />
           )
           offset += len
@@ -1089,6 +1557,7 @@ export const DonutNode = memo(function DonutNode({ chart }: { chart: GenuiChart 
           </span>
         ))}
       </div>
+      <ChartDataSummary id={summaryId} items={summaryItems} />
     </div>
   )
 })

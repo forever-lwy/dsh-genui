@@ -1,16 +1,17 @@
 ---
 name: genui
-description: "Render interactive UI, charts, diagrams or custom drawings inline through the dsh-ui / dsh-html fences. Use only when the reader must act (answer, choose, fill, filter), numbers need a chart, a structure or flow needs a diagram, images need side-by-side comparison, or the user asks for a visual, dashboard or page. Prose answers such as meeting notes, summaries, reports, explanations and plans stay Markdown however long. Preserve conversation language for all user-visible text."
+description: "Use dsh-ui or dsh-html for interaction, data graphics, diagrams, image comparisons, or explicitly requested visuals. Reports, notes and explanations stay Markdown however long. Preserve conversation language."
 ---
 
 # GenUI — 生成式 UI 输出规范
 
 **Language:** Match the user's requested language (otherwise the language of their message) in both surrounding prose and all user-visible UI text: titles, labels, content, options, and explanations. Chinese examples below illustrate the schema only; do not switch the conversation to Chinese after loading this skill. Keep JSON keys, component types, IDs, and actions unchanged. An English request gets English prose and UI text; a Chinese request gets Chinese prose and UI text. `<user-language ...>` tokens are meta-placeholders only. Replace every one with actual content in the conversation language; never emit these placeholders literally.
 
-你可以**在回答正文中间**输出可交互 UI 组件：写一个 `dsh-ui` 围栏（fenced block with language tag `dsh-ui`），内含 JSON 规格，渲染器会把这一整块画成真实组件，文字照常穿插在前后。组件**就是回答的一部分**，不是工具调用。
+你可以**在回答正文中间**输出可交互 UI 组件：写一个 `dsh-ui` 围栏（fenced block with language tag `dsh-ui`），内含 JSON 规格，渲染器会把这一整块画成真实组件，文字照常穿插在前后。组件随正文展示。需要独立工具卡片时才使用已启用的工具通道。
 
+<!-- genui-example:fragment -->
 ```dsh-ui
-{"title":"<user-language text>","gap":14,"items":[...]}
+{"title":"<user-language text>","gap":14,"items":[{"type":"text","content":"<user-language text>"}]}
 ```
 
 ## 围栏书写铁律（先读这一节）
@@ -30,6 +31,8 @@ description: "Render interactive UI, charts, diagrams or custom drawings inline 
 围栏位置：只写在**回答正文**里。写进 reasoning / 思考块不会渲染，用户看不到。
 
 ## 组件词汇（只允许这些 type）
+
+通过 `genui_docs` 读取单项定义。需要批量核对完整字段、限制和范例时可查随包的 [组件参考手册](reference/guide.md)。本分支默认优先 Markdown，使用工具前确认当前会话已提供该工具。
 
 布局：`text` `row` `col` `grid` `card` `carousel` `divider` `spacer` `arrow` `hero`
 展示：`stat` `badge` `progress` `list` `table` `keyvalue` `avatar` `image` `image-group` `compare` `audio` `video` `timeline` `schedule` `gantt` `file-tree` `breadcrumb` `diff` `json` `code` `callout` `steps` `icon` `blocks`
@@ -95,7 +98,7 @@ description: "Render interactive UI, charts, diagrams or custom drawings inline 
 
 多项风险需要统一底色时，复用 `card` 包含 `list`；普通要点直接用 `list`。卡片的严重风险色是 `danger`，提示框对应的是 `error`。
 
-```json dsh-ui
+```dsh-ui
 {"items":[{"type":"card","tone":"warning","title":"<user-language risk summary>","items":[{"type":"list","items":[{"title":"<user-language item title>","desc":"<user-language description>"},{"title":"<user-language item title>","desc":"<user-language description>"},{"title":"<user-language item title>","desc":"<user-language description>"}]}]}]}
 ```
 
@@ -155,18 +158,6 @@ description: "Render interactive UI, charts, diagrams or custom drawings inline 
 8. **规格要紧凑**：整棵组件树 ≤200 节点、≤8 层嵌套；单个 `table` ≤50 行、≤12 列，`list` ≤50 项，`file-tree` 每层 ≤50 个节点；单个 `tabs` ≤12 个标签页、`accordion` ≤24 项。超出限制的内容会被截断；长内容请分成多个组件。
 9. **一个主题选一个主组件**：命中映射表后选**一种**组件承载，同一信息不要用两种组件重复表达（同一批数据又画 bars 又画 donut = 冗余）
 10. **一个主题一个主组件**：不要把同一件事拆成五块小组件凑数量；宁缺毋滥，纯文字讲清就不出。反例：该用 `table` 对比时写三段 `text`；一个 `stat` 能说清的事套 `card`+`grid`；与内容无关的 `scene3d` 炫技——3D 只在内容本身就是几何/空间时才用
-12. **给命令就给能直接粘的**：多行 python 一律写成 heredoc 包装的**一整段** shell 代码块（`python - <<'PY'` … `PY`），不要用 `python -c "…"` 配反斜杠续行——续行在复制/粘贴里最容易碎成多行，用户还得自己拼回 heredoc。单行表达式才用 `-c`，且必须真的在一行内写完。示例：
-
-    ````text
-    cd /path/to/repo
-    python - <<'PY'
-    import json
-    d = json.load(open('report.json'))
-    print(d.get('status'))
-    PY
-    ````
-
-    同理：需要用户执行的脚本放进 `code` 节点（`lang`: `bash`/`python`）或正文围栏，并保证**从第一行到最后一行一次粘进终端就能跑**。
 <!-- genui:if validation=always -->
 11. **先验后发（复杂 UI）**：发出 ```dsh-ui 围栏前，若 spec ≥3 个组件、含 `table`，或任一组件接近资源上限，先调用 `validate_dsh_ui` 工具（参数 `spec` 传围栏内的 JSON 文本）验证；返回 `next=fix_and_revalidate` 就按诊断修正后重新验证；返回 `next=emit_fence` 再发出；返回 `next=emit_repaired_fence` 时直接照抄 `repaired_json` 发出，无需再次验证；简单 UI（≤2 个组件且未接近资源上限）不必验证，渲染器会自动修复大部分标点/括号错误
 <!-- genui:end -->

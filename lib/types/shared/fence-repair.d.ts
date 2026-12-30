@@ -20,7 +20,7 @@
  *   appending can recover it. NOT a separate gate: it rides tier-2's shape
  *   pass, so it is SETTLED MESSAGES ONLY and adopted only when the rewritten
  *   WHOLE body parses.
- * @module @changfenhuang/dsh-genui/shared/fence-repair
+ * @module @forever-lwy/dsh-genui/shared/fence-repair
  */
 /** A repaired JSON value plus any original source it could not consume. */
 export interface FenceJsonRepair {
@@ -28,12 +28,20 @@ export interface FenceJsonRepair {
     repairs: number;
     /** Original content outside the adopted JSON root. Never silently discard it. */
     unconsumedText?: string;
+    /** True only when tier-2 appended missing closing quotes or brackets at EOF. */
+    readonly completedTail?: boolean;
 }
+/** Diagnose a component pasted after the root without ever dropping or executing that suffix. */
+export declare function isComponentTail(tail: string): boolean;
 /** A fence body counts as complete when it parses as a whole JSON value. */
 export declare function isCompleteJson(raw: string): boolean;
 /** Short human-readable reason for a body that fails whole-JSON parsing, or
  * null when it parses. Positions come from the host's JSON.parse error. */
 export declare function describeJsonFailure(raw: string): string | null;
+/** Pure-English JSON parse failure reason for model-facing protocol diagnostics. */
+export declare function describeJsonFailureForProtocol(raw: string): string | null;
+/** Strip an accidental outer Markdown code fence (e.g. ```dsh-ui / ```json) wrapping a JSON spec string. */
+export declare function stripOuterMarkdownFence(raw: string): string;
 /**
  * Tier-1 repair — SAFE AT ANY TIME (streaming included): heals the most
  * common model JSON typos that do NOT change the body's structure, and only

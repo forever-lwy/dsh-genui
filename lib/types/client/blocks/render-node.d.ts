@@ -2,11 +2,12 @@
  * The recursive render dispatcher: maps the white-listed GenuiNode union to
  * concrete components. Leaf cases render inline; compound families live in
  * the sibling block modules. Depth-guarded against pathological specs.
- * @module @changfenhuang/dsh-genui/client/blocks/render-node
+ * @module @forever-lwy/dsh-genui/client/blocks/render-node
  */
 import { type ReactNode } from 'react';
 import type { GenuiNode } from '../spec.ts';
 import type { AnswersState, GenuiBlockProps } from './state.ts';
+export declare function boundField(answers: AnswersState | undefined, id: string | undefined): string | undefined;
 /**
  * Render a node, applying its layout gate first.
  *

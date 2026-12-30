@@ -23,5 +23,7 @@ export declare function prepareTableRows(table: TableDetailSource, onRowsTruncat
 export declare function tableRowsForDetails<Row = unknown>(table: TableDetailSource): Row[];
 /** 按照 table renderer 的规则识别分组标题行。 */
 export declare function isTableGroupHeaderRow(row: unknown, types: unknown): boolean;
+/** 基于已修复的行数组判断详情索引对应的行是否可展开并显示。 */
+export declare function isTableRowDetailReachable(rows: readonly unknown[], rowIndex: number, types?: unknown): boolean;
 /** 判断详情索引对应的行是否可展开并显示。 */
 export declare function isTableDetailReachable(table: TableDetailSource, rowIndex: number): boolean;

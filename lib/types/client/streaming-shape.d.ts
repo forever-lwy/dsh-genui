@@ -33,4 +33,5 @@ export declare function inferSkeleton(raw: string): {
     columns?: number;
     chartKind?: string;
     lines?: number;
+    panel?: boolean;
 };

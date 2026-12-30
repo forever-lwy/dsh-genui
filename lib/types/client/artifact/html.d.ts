@@ -1,3 +1,4 @@
+import { type InlineStandaloneMediaOptions, type InlineStandaloneVisualOptions } from './media.ts';
 import { type GenuiArtifactV1, type GenuiStandaloneAsset } from './types.ts';
 import type { GenuiSpec } from '../spec.ts';
 export declare function visualSettingsMeta(): string;
@@ -20,7 +21,11 @@ export declare function bootstrapSource(): string;
 /** 序列化内联媒体表，避免文本里的 "<" 提前闭合 script 标签。 */
 export declare function mediaPayload(media: ReadonlyMap<string, string> | undefined): string;
 /** 使用已下载的运行文件生成完整的独立 HTML 文档。 */
-export declare function createStandaloneHtmlDocument(artifact: GenuiArtifactV1, bundles: ReadonlyMap<string, Uint8Array>, baseURI?: string, media?: ReadonlyMap<string, string>): string;
+export declare function createStandaloneHtmlDocument(artifact: GenuiArtifactV1, bundles: ReadonlyMap<string, Uint8Array>, baseURI?: string, media?: ReadonlyMap<string, string>, visuals?: ReadonlyMap<string, string>): string;
+export interface BuildStandaloneHtmlOptions {
+    media?: InlineStandaloneMediaOptions;
+    visuals?: InlineStandaloneVisualOptions;
+}
 /**
  * 获取独立运行文件及规格实际使用的图形引擎，生成单文件 HTML。
  *
@@ -28,4 +33,4 @@ export declare function createStandaloneHtmlDocument(artifact: GenuiArtifactV1, 
  * exported page shows them without the host process, a cookie, or a network
  * (issue #453). Anything unreadable keeps its absolute URL.
  */
-export declare function buildStandaloneHtml(rawArtifact: GenuiArtifactV1): Promise<string>;
+export declare function buildStandaloneHtml(rawArtifact: GenuiArtifactV1, options?: BuildStandaloneHtmlOptions): Promise<string>;

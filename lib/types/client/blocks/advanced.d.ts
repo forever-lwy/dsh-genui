@@ -13,10 +13,12 @@ export declare const KeyValueNode: import("react").NamedExoticComponent<{
     node: GenuiKeyValue;
 }>;
 /** Plot: SVG function plot over the SafeMath evaluator. The series mapping
- * is memoized on the stable spec node so the memo boundary actually skips
- * sibling-state re-renders (a fresh mapped array would defeat it). */
+ * is memoized on the stable spec node and only this plot's persisted parameter
+ * values are forwarded, so unrelated sibling-state changes still skip re-renders. */
 export declare const PlotNode: import("react").NamedExoticComponent<{
     plot: GenuiPlot;
+    answers?: AnswersState | undefined;
+    path?: string | undefined;
 }>;
 /** Diff: 收编 dsh DiffBlock (same path/oldText/newText shape as DiffHunk). */
 export declare const DiffNode: import("react").NamedExoticComponent<{
@@ -30,12 +32,6 @@ export declare const JsonNode: import("react").NamedExoticComponent<{
 export declare const CodeNode: import("react").NamedExoticComponent<{
     node: GenuiCode;
 }>;
-/**
- * Table: LOCAL sorting (v2.9) — click a header to sort ascending, click
- * again for descending, a third click restores the spec order. Zero model
- * round trip. Numeric cells (numbers or numeric strings) compare numerically;
- * everything else compares as text.
- */
 export declare function TabsNode({ tabs, onAction, depth, answers, path }: {
     tabs: GenuiTabs;
     onAction?: GenuiBlockProps['onAction'];
@@ -43,15 +39,6 @@ export declare function TabsNode({ tabs, onAction, depth, answers, path }: {
     answers?: AnswersState | undefined;
     path?: string;
 }): import("react").JSX.Element;
-/** Radio: one option from a group; local selection state. The group name is
- * useId-based so sibling groups never collide (deterministic per mount).
- *
- * v2.5 aggregation: when `group` is set, the selection is recorded into the
- * block-wide answers registry instead of firing a per-click action — a
- * sibling `submit` node then grades the paper IN PLACE (v2.6, questions
- * carry `answer` data) or collects all groups in ONE action. Without
- * `group`, the legacy per-click action fires. After a local grading the
- * group locks until 重新作答 resets it. */
 export declare function AccordionNode({ node, onAction, depth, answers, path }: {
     node: GenuiAccordion;
     onAction?: GenuiBlockProps['onAction'];
@@ -89,6 +76,8 @@ export declare const FileTreeNode: import("react").NamedExoticComponent<{
 export declare const QuizNode: import("react").NamedExoticComponent<{
     node: GenuiQuiz;
     onAction?: GenuiBlockProps["onAction"];
+    answers?: AnswersState | undefined;
+    path?: string | undefined;
 }>;
 /** Breadcrumb: path-style navigation trail. */
 export declare const BreadcrumbNode: import("react").NamedExoticComponent<{

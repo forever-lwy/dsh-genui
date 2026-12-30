@@ -1,10 +1,7 @@
-/**
- * The dsh-ui fence render pipeline used by the native fence layer and renderer tests.
- * An unrepairable body returns `null` so the stock code block stays visible,
- * with {@link FenceDiagnostic} mounted above it (issue #158).
- */
 import { type Key, type ReactNode } from 'react';
 import type { GenuiSpec } from './spec.ts';
+import type { StreamingPartialScanner } from './parse-partial.ts';
+import { type FenceResolution } from '../shared/fence-resolve.ts';
 /** Settled fence source identity (data shape, host-independent). */
 export interface GenuiFenceSource {
     /** Stable structural id, e.g. `['assistant', seq, block, fence]` or `dom:<anchor>:<i>`. */
@@ -14,10 +11,15 @@ export interface GenuiFenceSource {
 }
 /** Context a fence renderer receives beside the raw source and React key. */
 export interface GenuiFenceContext {
+    readonly streamed?: boolean;
     /** Owning session route; absent outside a session-scoped render. */
     readonly sessionId?: string;
+    /** Stable mount-instance React key; decouples tree lifetime from source.id changes. */
+    readonly mountKey?: Key;
     /** Present only for settled/interrupted renders with a stable identity. */
     readonly source?: GenuiFenceSource;
+    /** Optional per-fence incremental streaming scanner for O(N) DOM sweeps. */
+    readonly scanner?: StreamingPartialScanner;
 }
 /**
  * Fallback for a ```dsh-ui fence whose body has no finished component yet.
@@ -81,7 +83,17 @@ export declare function FenceDiagnostic({ raw, settled }: {
  */
 export declare function resolveGenuiSpec(raw: string, context?: GenuiFenceContext): GenuiSpec | null;
 /**
- * The resolved fence render for the native fence layer: `null` when the body is
+ * Resolve and render a fence body, returning both the React node and the
+ * underlying {@link FenceResolution} so the DOM channel can pass an
+ * incremental {@link StreamingPartialScanner} and skip redundant renders when
+ * the cached resolution reference is unchanged.
+ */
+export declare function renderResolvedFence(raw: string, key: Key, context?: GenuiFenceContext, scanner?: StreamingPartialScanner): {
+    node: ReactNode | null;
+    resolution: FenceResolution;
+};
+/**
+ * The resolved fence render for the DOM channel: `null` when the body is
  * unrepairable (the stock code block stays visible), otherwise the panel
  * publisher (`panel:true`; renders nothing in the flow — mounted as an empty
  * root so the taken-over block is hidden) or the inline GenuiBlock tree.

@@ -19,7 +19,7 @@ export interface CheckboxSubmissionMember {
 export interface FieldSubmissionMember {
     kind: 'field';
     key: string;
-    fieldType: 'input' | 'editor' | 'textarea' | 'select' | 'slider' | 'map' | 'diagram' | 'date-picker' | 'segmented-control';
+    fieldType: 'input' | 'editor' | 'textarea' | 'select' | 'slider' | 'switch' | 'map' | 'diagram' | 'date-picker' | 'segmented-control' | 'echart' | 'chart' | 'table' | 'plot';
     secret: boolean;
     datePicker?: {
         mode: 'single' | 'range';

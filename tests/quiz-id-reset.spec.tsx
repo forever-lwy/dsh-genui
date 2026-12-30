@@ -38,28 +38,28 @@ describe('quiz id reset', () => {
     const options = screen.getAllByRole('button')
     expect(options.length).toBe(2)
     fireEvent.click(options[0])
-    // Both option buttons lock once answered (the retry button stays enabled).
-    expect(options.every(b => b.disabled)).toBe(true)
+    // WCAG 2.4.3: option buttons lock with aria-disabled="true" (not native disabled)
+    // so keyboard focus stays on the selected option instead of dropping to document.body.
+    expect(options.every(b => b.getAttribute('aria-disabled') === 'true')).toBe(true)
 
     rerender(<GenuiBlock spec={quizSpec('q2', '2+2=?') as never} stateKey={stateKey} />)
     const fresh = screen.getAllByRole('button')
     // Reset: the new question renders unanswered (retry button gone).
     expect(fresh.length).toBe(2)
-    expect(fresh.every(b => !b.disabled)).toBe(true)
+    expect(fresh.every(b => b.getAttribute('aria-disabled') !== 'true')).toBe(true)
   })
 
-  it('the same id keeps the answered state across re-renders', () => {
+  it('a presentation change keeps an answer, but replacing the question under the same id resets it', () => {
     const stateKey = 'quiz-id-reset-same'
     const { rerender } = renderBlock(quizSpec('q1', '1+1=?'), stateKey)
     const options = screen.getAllByRole('button')
     fireEvent.click(options[0])
-    expect(options.every(b => b.disabled)).toBe(true)
+    expect(options.every(b => b.getAttribute('aria-disabled') === 'true')).toBe(true)
 
-    // Change a non-id field so the re-render is real: an identical spec
-    // would be dropped by GenuiBlock's specEquivalent() memo comparator
-    // and the assertion would pass without QuizNode ever re-rendering.
+    rerender(<GenuiBlock spec={{ ...quizSpec('q1', '1+1=?'), title: 'Updated' } as never} stateKey={stateKey} />)
+    expect(screen.getAllByRole('button').filter(b => b.getAttribute('aria-disabled') !== 'true').length).toBe(1)
     rerender(<GenuiBlock spec={quizSpec('q1', '3+3=?') as never} stateKey={stateKey} />)
-    // Still answered: only the retry button remains clickable.
-    expect(screen.getAllByRole('button').filter(b => !b.disabled).length).toBe(1)
+    expect(screen.getAllByRole('button')).toHaveLength(2)
+    expect(screen.getAllByRole('button').every(b => b.getAttribute('aria-disabled') !== 'true')).toBe(true)
   })
 })

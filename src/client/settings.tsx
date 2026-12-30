@@ -176,3 +176,5 @@ export function GenuiSettings(props: { form: GenuiConfigForm; view?: 'summary' |
     </div>
   )
 }
+
+export { GenuiSettingsPanel, settingsValueOf, settingsOps, checkVisualDir, checkPrompt, installGenuiSettings, GENUI_SETTINGS_NAMESPACE, GENUI_SETTINGS_SECTION_ID } from './advanced-settings.tsx'

@@ -23,6 +23,8 @@ export interface SafeMathOptions {
 export interface SafeMathProgram {
     /** 计算编译后的表达式；plot 模式使用传入的 x 作为采样值。 */
     evaluate: (x: number) => number;
+    /** 使用运行时变量映射求值，避免因输入变更反复重新编译表达式。 */
+    evaluateWithVars: (vars: Readonly<Record<string, number>>, x?: number) => number;
     /** 表达式引用的已声明字段名称；strict 模式下同名字段可以覆盖内置常量。 */
     variables: string[];
 }
@@ -47,6 +49,16 @@ export declare function compileMathExpr(expr: string, options?: SafeMathOptions)
  * @returns 编译后的程序；表达式无效时返回 null。
  */
 export declare function compileMathExprProgram(expr: string, options?: SafeMathOptions): SafeMathProgram | null;
+/**
+ * 使用已编译的 SafeMathProgram 在指定范围内采样，避免重复解析表达式。
+ * @param program - 由 compileMathExprProgram 编译的程序。
+ * @param xMin - 采样起点。
+ * @param xMax - 采样终点。
+ * @param samples - 采样点数量，至少为 2。
+ * @param params - 运行时参数值映射；任一非有限参数将返回空数组。
+ * @returns 有限的 [x, y] 坐标对。
+ */
+export declare function sampleProgram(program: SafeMathProgram | null, xMin: number, xMax: number, samples?: number, params?: Readonly<Record<string, number>>): Array<[number, number]>;
 /**
  * 在指定范围内采样表达式。
  * @param expr - 使用 x 和可选参数的数学表达式。

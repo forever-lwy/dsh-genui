@@ -1,3 +1,4 @@
+import './tokens.module.css';
 export interface PlotSeriesParam {
     name: string;
     value: number;
@@ -39,6 +40,14 @@ export interface PlotBlockProps {
     yMax?: number | undefined;
     /** Chart title. */
     title?: string | undefined;
+    /** Persisted parameter overrides keyed by `${seriesIndex}:${paramName}` (from answers.fields). */
+    persistedParams?: Readonly<Record<string, number>> | undefined;
+    /** Callback when the user drags a parameter slider. */
+    onParamChange?: ((seriesIndex: number, paramName: string, value: number) => void) | undefined;
+    /** Callback when an external `$computed` update invalidates a persisted override. */
+    onParamClear?: ((seriesIndex: number, paramName: string) => void) | undefined;
+    /** Callback when the user clicks Reset to clear persisted overrides. */
+    onParamsReset?: (() => void) | undefined;
 }
 /** Render one plot: grid, axes, one polyline per series, legend, sliders. */
 export declare const PlotBlock: import("react").NamedExoticComponent<PlotBlockProps>;

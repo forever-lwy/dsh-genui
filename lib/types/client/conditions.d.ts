@@ -23,18 +23,28 @@
  *
  * @module conditions
  */
-import type { GenuiWhen } from './spec.ts';
+import type { GenuiNode, GenuiWhen } from './spec.ts';
+/** 最大组合条件嵌套深度（0 为顶层原子条件，最多允许 3 层嵌套）。 */
+export declare const MAX_WHEN_DEPTH = 3;
+/** 单个 when/enableWhen 允许包含的原子条件上限。 */
+export declare const MAX_WHEN_ATOMS = 8;
 /** The slice of block state a condition can read. */
 export interface ConditionState {
     fields: Readonly<Record<string, string>>;
     answers: Readonly<Record<string, string>>;
     multiAnswers: Readonly<Record<string, string[]>>;
+    computed?: Readonly<Record<string, number>>;
     conditionHidden?: ReadonlySet<string>;
 }
+/** 递归提取条件树中引用的全部字段名与诊断路径。 */
+export declare function extractWhenFields(when: GenuiWhen, basePath?: string, depth?: number): Array<{
+    field: string;
+    path: string;
+}>;
 /**
- * Evaluate one condition against block state.
+ * Evaluate one condition (atomic or compound and/or/not) against block state.
  * @param when - the condition carried by a node.
- * @param state - current field/answer state.
+ * @param state - current field/answer/computed state.
  * @returns true when the node should render.
  */
 export declare function evaluateWhen(when: GenuiWhen, state: ConditionState): boolean;
@@ -45,3 +55,5 @@ export declare function evaluateWhen(when: GenuiWhen, state: ConditionState): bo
  * @returns keys whose visible controls are not on screen right now.
  */
 export declare function collectHiddenKeys(items: unknown, state: ConditionState): ReadonlySet<string>;
+/** Add only real GenUI field ids/groups (plus derived plot param keys), keeping diagram-internal node ids out. */
+export declare function collectNodeKeys(value: GenuiNode, into: Set<string>, basePath?: string): void;

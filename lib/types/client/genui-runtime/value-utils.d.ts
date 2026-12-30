@@ -6,6 +6,8 @@ export declare function color(value: unknown): string | undefined;
 export declare function safeHref(value: unknown): string | undefined;
 /** Keep browser-reachable http(s) or same-origin relative media paths. */
 export declare function safeMediaSrc(value: unknown): string | undefined;
+/** Keep only absolute http(s) URLs without ASCII control characters for ECharts links. */
+export declare function safeEChartLink(value: unknown): string | undefined;
 /** Finite-number field: clamp into [min, max], or undefined when not finite. */
 export declare function num(value: unknown, min: number, max: number): number | undefined;
 /** Integer field: clamp into [min, max], or undefined when not a finite number. */

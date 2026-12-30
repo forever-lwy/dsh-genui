@@ -125,10 +125,13 @@ describe('component design contract (measured defects)', () => {
     const step = /\.stepMarker \{([^}]*)\}/.exec(c)!
     expect(step[1]).toMatch(/background: var\(--dsl-g-surface\)/)
     expect(step[1]).toMatch(/border: 1px solid var\(--dsl-g-border-surface\)/)
+    // Interactive form controls use --dsl-g-border-control (>= 3:1 against
+    // adjacent surface per WCAG 2.2 SC 1.4.11), distinct from decorative
+    // card outlines (--dsl-g-border-surface).
     for (const rule of ['\.input, \.select', '\.textarea']) {
       const block = new RegExp(`${rule} \\{([^}]*)\\}`).exec(c)!
       expect(block[1]).toMatch(/background: var\(--dsl-g-surface\)/)
-      expect(block[1]).toMatch(/border: 1px solid var\(--dsl-g-border-surface\)/)
+      expect(block[1]).toMatch(/border: 1px solid var\(--dsl-g-border-control\)/)
     }
   })
 
@@ -176,25 +179,28 @@ describe('surface elevation contract', () => {
   })
 
   it('lets a skin pin the surface from :root (--dsh-genui-surface)', () => {
-    // The declaration lives on .block/.panel, so without this indirection a
-    // skin's :root value is shadowed by our own declaration and silently
-    // ignored — the escape hatch must appear in BOTH theme branches.
-    const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
+    // Global tokens live in tokens.module.css on :root, body and
+    // body[data-ds-dark-theme], so the escape hatch must appear in BOTH theme
+    // branches.
+    const css = readFileSync(join(process.cwd(), 'src/client/tokens.module.css'), 'utf8')
     expect(css).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
     expect(css).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, color-mix\(in srgb, var\(--dsw-alias-label-primary\) 4%,/)
   })
 
-  it('keeps the table and flat fills opt-in (issue #398)', () => {
-    // Both components are surface-less by design: a table is a bare data grid,
-    // a flat card is a printed block. On a canvas that is not opaque a skin can
-    // raise them, but the DEFAULT must stay exactly what it is today — a
-    // variable whose fallback resolved to the host layer would silently turn
-    // every table into a panel.
+  it('unifies top-level table surface and de-boxes tables inside cards while keeping flat fills opt-in', () => {
+    // 同级表面统一与卡内去框新规则：顶层 .tableWrap 与 card/stat/callout/quiz 等同级容器
+    // 统一采用 var(--dsl-g-surface) + 轻阴影（仍保留 --dsh-genui-surface-table 供宿主单独覆写），
+    // 嵌套进 .card 内时通过 .card .tableWrap 去框并回退 background: transparent；
+    // .card.cardFlat 仍保持打印态轻量底色并支持 --dsh-genui-surface-flat 覆写。
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
     const table = /\.tableWrap\s*\{([^}]*)\}/.exec(css)
     expect(table, '.tableWrap rule must exist').not.toBeNull()
-    expect(table![1]).toMatch(/background: var\(--dsh-genui-surface-table, transparent\)/)
-    expect(table![1], 'the fallback must not be the resolved surface').not.toMatch(/--dsh-genui-surface-table, var\(/)
+    expect(table![1]).toMatch(/background: var\(--dsh-genui-surface-table, var\(--dsl-g-surface\)\)/)
+    expect(table![1]).toMatch(/box-shadow: var\(--dsl-g-shadow-card\)/)
+    const cardTable = /\.card \.tableWrap\s*\{([^}]*)\}/.exec(css)
+    expect(cardTable, '.card .tableWrap de-boxing rule must exist').not.toBeNull()
+    expect(cardTable![1]).toMatch(/background: transparent/)
+    expect(cardTable![1]).toMatch(/box-shadow: none/)
     const flat = /\.card\.cardFlat\s*\{([^}]*)\}/.exec(css)
     expect(flat, '.card.cardFlat rule must exist').not.toBeNull()
     expect(flat![1]).toMatch(/background: var\(--dsh-genui-surface-flat, color-mix\(in srgb, var\(--dsw-alias-label-primary\) 2\.5%, transparent\)\)/)
@@ -216,13 +222,14 @@ describe('surface elevation contract', () => {
   })
 
   it('gives surfaces a visible outline and a lift (light theme has no layers)', () => {
+    const tokensCss = readFileSync(join(process.cwd(), 'src/client/tokens.module.css'), 'utf8')
     const css = readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
     // Light theme maps every bg layer to white and its border-l1 is 4% black —
     // a card there would be invisible without border-l2 + a shadow, and it
     // must NOT be darkened to compensate (issue #159).
-    expect(css).toMatch(/--dsl-g-shadow-card:/)
-    expect(css).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
-    expect(css).toMatch(/--dsl-g-border-surface: color-mix\(in srgb, var\(--dsw-alias-label-primary\) 12%/)
+    expect(tokensCss).toMatch(/--dsl-g-shadow-card:/)
+    expect(tokensCss).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
+    expect(tokensCss).toMatch(/--dsl-g-border-surface: color-mix\(in srgb, var\(--dsw-alias-label-primary, #0f1115\) 12%/)
     for (const rule of ['card', 'stat', 'callout', 'hero', 'accordion']) {
       const block = new RegExp(`^\\s*\\.${rule} \\{([^}]*)\\}`, 'm').exec(css)
       expect(block, `.${rule} must exist`).not.toBeNull()
@@ -237,6 +244,7 @@ describe('surface elevation contract', () => {
 
 describe('design-standard contract (research-driven)', () => {
   const css = () => readFileSync(join(process.cwd(), 'src/client/GenuiBlock.module.css'), 'utf8')
+  const tokensCss = () => readFileSync(join(process.cwd(), 'src/client/tokens.module.css'), 'utf8')
 
   it('separates adjacent surfaces by the documented minimum', () => {
     // design-reference.md: light surfaces need a >=4% lightness step OR a
@@ -245,17 +253,20 @@ describe('design-standard contract (research-driven)', () => {
     // label tint, 255 -> ~231) is the wrong direction — 0.10.0 shipped that
     // and issue #159 reported "every card is grey". Elevation in light comes
     // from the 1px surface border + this shadow; the tint belongs to dark.
-    expect(css()).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
-    expect(css()).toMatch(/--dsl-g-shadow-card: 0 1px 3px rgba\(0, 0, 0, 0\.10\)/)
+    expect(tokensCss()).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
+    // A normal card only gets the contact shadow. The wider second shadow
+    // distinguishes dialogs and menus that actually float over the reply.
+    expect(tokensCss()).toMatch(/--dsl-g-shadow-card: 0 1px 3px rgba\(0, 0, 0, 0\.10\);/)
+    expect(tokensCss()).toMatch(/--dsl-g-shadow-overlay: var\(--dsl-g-shadow-card\),/)
   })
 
   it('never darkens the light surface below the page', () => {
     // The invariant that 0.10.0 broke: a light card must not be a label-colour
     // tint (i.e. darker than the white page, which reads as recessed/disabled
-    // instead of elevated). The default `.block, .panel` declaration must
+    // instead of elevated). The default `:root, body` declaration must
     // therefore be a host layer token; only the dark override may use a tint.
-    const defaults = /\.block,\s*\.panel \{([\s\S]*?)\n\}/.exec(css())
-    expect(defaults, '.block, .panel token block must exist').not.toBeNull()
+    const defaults = /:root,\s*body \{([\s\S]*?)\n\}/.exec(tokensCss())
+    expect(defaults, ':root, body token block must exist').not.toBeNull()
     expect(defaults![1]).toMatch(/--dsl-g-surface: var\(--dsh-genui-surface, var\(--dsw-alias-bg-layer-2,/)
     expect(defaults![1]).not.toMatch(/--dsl-g-surface: color-mix/)
   })
@@ -263,7 +274,7 @@ describe('design-standard contract (research-driven)', () => {
   it('keeps dark elevation as a small overlay, not a light-mode tint', () => {
     // Dark communicates elevation with the layer step plus a ~4% overlay;
     // drop shadows are nearly invisible on dark surfaces.
-    const dark = /body\[data-ds-dark-theme\] \.block,[\s\S]{0,240}?--dsl-g-surface: var\(--dsh-genui-surface, color-mix\(in srgb, var\(--dsw-alias-label-primary\) 4%/.exec(css())
+    const dark = /body\[data-ds-dark-theme\] \{[\s\S]{0,260}?--dsl-g-surface: var\(--dsh-genui-surface, color-mix\(in srgb, var\(--dsw-alias-label-primary\) 4%/.exec(tokensCss())
     expect(dark, 'dark override must use a 4% overlay').not.toBeNull()
   })
 

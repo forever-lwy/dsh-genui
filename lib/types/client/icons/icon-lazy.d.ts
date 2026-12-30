@@ -10,9 +10,8 @@ export declare function resolveIcon(name: string): BundledIcon | undefined;
  */
 export declare function onIconsLoaded(listener: () => void): () => void;
 /**
- * Fetch the full catalogue once. A failed load stays failed for the page (the
- * glyphs keep their fallback), matching the asset loader's memoized-rejection
- * contract — retrying on every render would turn a missing route into a
- * request storm.
+ * Fetch the full catalogue once. On failure, clears the local pending handle so
+ * subsequent mounts can retry once the asset loader's cooldown expires (while
+ * still preventing request storms during the cooldown window).
  */
 export declare function ensureIcons(): Promise<void>;

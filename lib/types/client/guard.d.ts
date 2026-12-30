@@ -69,11 +69,11 @@ export declare function countRenderedNativeGenuiNodes(value: unknown, cap?: numb
  * @returns chart semantic errors in tree order.
  */
 export declare function validateGenuiChartSemantics(value: unknown): string[];
-/** 延后围栏中的追加项引用检查，由面板按顺序合并后执行。 */
+/** 延后围栏中的追加/局部更新项引用检查，由面板按顺序合并后执行。 */
 interface GenuiValidationOptions {
     deferPanelReferences?: boolean;
     /** The store already knows the operation mode independently of fence routing. */
-    panelOperation?: 'replace' | 'append';
+    panelOperation?: 'replace' | 'append' | 'patch';
 }
 /**
  * 检查 GenUI 文档的白名单和限制，并收集可读的错误信息，不会修改文档。
@@ -97,6 +97,8 @@ export declare function validateGenuiSpec(value: unknown): GenuiValidation;
 export interface GenuiProcessResult {
     /** Preserve the panel-delta validation mode when retrying partial repair. */
     deferPanelReferences?: boolean;
+    /** Preserve explicit panel operation mode when retrying partial repair. */
+    panelOperation?: 'replace' | 'append' | 'patch';
     /** Canonical alias-normalized input value. */
     value: unknown;
     /** Alias-normalized value, provided as an explicit descriptive alias. */
@@ -135,6 +137,15 @@ export declare function processGenuiSpec(value: unknown, options?: GenuiValidati
 export declare function isIntentionalBudgetCut(processed: GenuiProcessResult): boolean;
 /** Decide whether a repaired spec is safe to expose to any GenUI renderer. */
 export declare function isRenderableProcess(processed: GenuiProcessResult): boolean;
+export declare function errorNodePath(error: string): string | null;
+export interface NodeSlot {
+    array: unknown[];
+    index: number;
+    /** Detail row slots align with table rows; pruning must not shift them. */
+    preserveIndex: boolean;
+}
+/** Where the node or table-detail slot at a validation path lives. */
+export declare function nodeSlotAt(root: Record<string, unknown>, path: string): NodeSlot | undefined;
 /**
  * Best-effort repair for a spec whose strict validation failed: drop the
  * declared nodes the errors point at and re-run the whole pipeline once.

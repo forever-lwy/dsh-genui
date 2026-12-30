@@ -1,4 +1,5 @@
 export { assertSafeSvg, ensureFlowchartKind, prepareSankeySource, repairMermaidSource } from './mermaid-safe.ts';
+export declare const MAX_SCROLL_DEFER_MS = 600;
 /**
  * Render mermaid source to an SVG string (engine loaded on demand).
  * @param code - the mermaid diagram source.
@@ -10,4 +11,5 @@ export { assertSafeSvg, ensureFlowchartKind, prepareSankeySource, repairMermaidS
 export declare function renderMermaid(code: string, options?: {
     signal?: AbortSignal;
     target?: HTMLElement;
+    bypassCooldown?: boolean;
 }): Promise<string>;

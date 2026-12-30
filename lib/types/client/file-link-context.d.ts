@@ -33,6 +33,9 @@ export interface FileLinkAvailability {
     subscribe(listener: () => void): () => void;
     getSnapshot(): boolean;
 }
+export declare const FileLinkOpenContext: import("react").Context<((path: string, line?: number) => void) | undefined>;
+/** Read the host file-navigation callback when available (undefined when streaming or standalone). */
+export declare function useFileLinkOpen(): ((path: string, line?: number) => void) | undefined;
 /** Track an optional host service through arrival, removal, and plugin unload. */
 export declare function createFileLinkAvailability(ctx: FileLinkCordisContext): FileLinkAvailability;
 /** Render a file link as an accessible host navigation button when available. */

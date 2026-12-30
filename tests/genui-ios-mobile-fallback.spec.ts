@@ -31,11 +31,21 @@ describe('iOS mobile container fallback (issue #442)', () => {
     expect(narrow![1]).toContain('.grid { grid-template-columns: 1fr !important; }')
     expect(narrow![1]).toContain('.grid > [class*="gridSpan"] { grid-column: auto !important; }')
     expect(narrow![1]).toContain('.row { flex-wrap: wrap; }')
-    expect(narrow![1]).toContain('.row > * { flex: 1 1 100% !important; }')
+    // 新规则：窄列仅折叠多列卡片、图表与百分比内联 flex 子项，不再无差别拉伸按钮/徽章。
+    expect(narrow![1]).not.toContain('.row > * { flex: 1 1 100% !important; }')
+    expect(narrow![1]).toContain('.row > .card,')
+    expect(narrow![1]).toContain('.row > [style*="flex:"]')
+    expect(narrow![1]).toContain('flex: 1 1 100% !important;')
   })
 
-  it('avoids a mobile horizontal scroll layer for tables on iOS touch devices', () => {
+  it('keeps horizontal scroll on narrow touch devices without fixed-layout column crushing', () => {
     const source = css()
-    expect(source).toMatch(/@media \(max-width: 760px\) and \(hover: none\) and \(pointer: coarse\) \{[\s\S]*?\.tableWrap \{ overflow-x: visible; \}[\s\S]*?\.table \{ width: 100%; min-width: 0; table-layout: fixed;/)
+    // 新规则：iOS / 窄屏触控设备已通过 .block { container-type: normal; } 与 .reveal { animation: none; }
+    // 规避尺寸容器合成层空白；表格改为保留容器内横向滚动并移除 table-layout: fixed，避免 5+ 列表头逐字折行。
+    const touch = /@media \(max-width: 760px\) and \(hover: none\) and \(pointer: coarse\) \{([^]*?)\n\}/.exec(source)
+    expect(touch?.[1]).toMatch(/\.tableWrap\s*\{[^}]*overflow-x:\s*auto;[^}]*overscroll-behavior-x:\s*contain;/)
+    expect(touch?.[1]).not.toContain('table-layout: fixed')
+    const ios = /@supports \(-webkit-touch-callout: none\) \{([^]*?)\n\}/.exec(source)
+    expect(ios?.[1]?.replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain('table-layout: fixed')
   })
 })

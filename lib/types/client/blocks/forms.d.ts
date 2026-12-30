@@ -14,10 +14,11 @@ export declare function SubmitNode({ node, onAction, answers }: {
     onAction?: GenuiBlockProps['onAction'];
     answers?: AnswersState | undefined;
 }): import("react").JSX.Element;
-/** Switch: toggle with local state. */
-export declare function SwitchNode({ node, onAction }: {
+/** Switch: toggle with local state; when `id` is set, syncs `'true'`/`'false'` into shared block fields. */
+export declare function SwitchNode({ node, onAction, answers }: {
     node: GenuiSwitch;
     onAction?: GenuiBlockProps['onAction'];
+    answers?: AnswersState | undefined;
 }): import("react").JSX.Element;
 /** Slider: range input for numeric form values (v2.9). Field-aligned: with an
  * `id` the value persists across refresh and joins the sibling submit's

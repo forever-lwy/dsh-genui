@@ -9,9 +9,15 @@
  * shows its images with no host process, no cookie, and no network (issue
  * #453). The fence path never installs a map, so model-authored specs keep
  * exactly the sources they had.
- * @module @changfenhuang/dsh-genui/client/media-overrides
+ * @module @forever-lwy/dsh-genui/client/media-overrides
  */
 /** Install (or clear) the export media map; only the standalone runtime sets it. */
 export declare function setGenuiMediaOverrides(next: ReadonlyMap<string, string> | undefined): void;
 /** Resolve one media source, preferring the embedded copy when the page has one. */
 export declare function genuiMediaSrc(src: string): string;
+/** Install (or clear) the export visual map; only the standalone runtime sets it. */
+export declare function setGenuiVisualOverrides(next: ReadonlyMap<string, string> | undefined, standalone?: boolean): void;
+/** Look up an embedded HTML copy for a file-backed visual source. */
+export declare function getGenuiVisualOverride(src: string): string | undefined;
+/** True when running inside a standalone exported HTML document (no live `/api/file` host). */
+export declare function isStandaloneVisualMode(): boolean;

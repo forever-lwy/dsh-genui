@@ -1,3 +1,4 @@
+import type { AnswersState } from './blocks/state.ts';
 import type { GenuiEChart } from './spec.ts';
 /**
  * Categorical fallback palette. The host defines its `--dsw-static-*` tokens on
@@ -9,7 +10,9 @@ import type { GenuiEChart } from './spec.ts';
  */
 export declare const SERIES_FALLBACK: readonly ["#679efe", "#4ed17e", "#f5b83d", "#f2707a", "#8b7ff0", "#3fc7d4", "#b7c8fe", "#9aa3b2"];
 /** 根据预设和数据生成完整的 ECharts option，并从图表容器读取宿主主题颜色。 */
-export declare function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record<string, unknown>;
-export declare function EChartNode({ node }: {
+export declare function presetOption(node: GenuiEChart, el?: HTMLElement | null, selected?: string): Record<string, unknown>;
+export declare const EChartNode: import("react").NamedExoticComponent<{
     node: GenuiEChart;
-}): import("react").JSX.Element;
+    answers?: AnswersState | undefined;
+    filterValue?: string | undefined;
+}>;

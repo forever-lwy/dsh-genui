@@ -21,6 +21,8 @@ export interface ComponentValidatorMetadata {
     readonly name: string;
     readonly [key: string]: unknown;
 }
+/** Controlled scalar normalization rules applied deterministically before validation. */
+export type ScalarCoercionKind = 'number-to-string' | 'numeric-string-to-number';
 /** Runtime schema for an object nested inside a native component field. */
 export interface ComponentRecordSchema {
     readonly required: readonly string[];
@@ -29,6 +31,10 @@ export interface ComponentRecordSchema {
     readonly nested: Readonly<Record<string, ComponentRecordSchema>>;
     /** Field-name aliases applied to each record before validation/repair. */
     readonly aliases: Readonly<Record<string, string>>;
+    /** Written enum values deterministically mapped to canonical ones (field → value → canonical). */
+    readonly valueAliases: Readonly<Record<string, Readonly<Record<string, string>>>>;
+    /** Controlled scalar coercions applied to whitelisted fields before validation/repair. */
+    readonly scalarCoercions: Readonly<Record<string, ScalarCoercionKind>>;
 }
 export interface ComponentSchema {
     readonly required: readonly string[];
@@ -39,6 +45,8 @@ export interface ComponentSchema {
     readonly aliases: Readonly<Record<string, string>>;
     /** Written enum values deterministically mapped to canonical ones (field → value → canonical). */
     readonly valueAliases: Readonly<Record<string, Readonly<Record<string, string>>>>;
+    /** Controlled scalar coercions applied to whitelisted fields before validation/repair. */
+    readonly scalarCoercions: Readonly<Record<string, ScalarCoercionKind>>;
     readonly oneOfRequired: readonly (readonly string[])[];
     readonly conditionalRequired: readonly ComponentConditionalRule[];
     readonly rules: readonly (ComponentOneOfRule | ComponentConditionalRule)[];

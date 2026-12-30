@@ -9,9 +9,10 @@ export interface GenuiPanelInjected {
         ctx: FileLinkCordisContext;
         availability: FileLinkAvailability;
     };
-    /** Template center "try it": insert the template instruction into the
-     *  current composer draft (standard conversation.input.for channel). */
-    insertTemplate: (text: string) => void;
+    /** Template center "try it" & state continuation: insert text into the
+     *  current composer draft (standard conversation.input.for channel).
+     *  Returns `false` when the host does not expose `setDraft`. */
+    insertTemplate: (text: string) => boolean | void;
 }
 export type GenuiPanelProps = PropsRuntime<'conversation.input.dock'> & GenuiPanelInjected;
 /**

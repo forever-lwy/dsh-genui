@@ -16,6 +16,16 @@ export interface ComputedGraph {
     order: GenuiComputed[];
     errors: Record<string, string>;
 }
+/** 供 evaluateComputed 读取的可选交互状态（radio/choices/checkbox 与隐藏键）。 */
+export interface ComputedInputState {
+    answers?: Readonly<Record<string, string>>;
+    multiAnswers?: Readonly<Record<string, readonly string[]>>;
+    hidden?: ReadonlySet<string>;
+}
+/** 判断规格是否存在带模板插值的提交成员文案（checkbox/radio）。 */
+export declare function hasDynamicSubmissionLabels(spec: GenuiSpec): boolean;
+/** 返回预编译计划中的只读输入字段 ID 集合。 */
+export declare function getComputedPlanInputIds(spec: GenuiSpec): ReadonlySet<string>;
 /**
  * 收集可供 Computed 表达式读取的非密码字段 ID。
  *
@@ -39,14 +49,15 @@ export declare function buildComputedGraph(definitions: readonly GenuiComputed[]
  *
  * @param spec - 已修复的 GenUI 规格。
  * @param fields - 当前交互状态中的字段值。
+ * @param state - 可选的答案、多选及隐藏字段状态。
  * @returns 数值结果、格式化结果和计算错误。
  */
-export declare function evaluateComputed(spec: GenuiSpec, fields: Readonly<Record<string, string>>): ComputedEvaluation;
+export declare function evaluateComputed(spec: GenuiSpec, fields: Readonly<Record<string, string>>, state?: ComputedInputState): ComputedEvaluation;
 /**
- * 将模板引用和数值引用解析到待渲染组件树中。
+ * 将模板引用和数值引用解析到待渲染组件树中；未受影响的节点保持原引用（结构共享）。
  *
  * @param spec - 原始已修复规格。
  * @param result - 当前字段状态对应的计算结果。
- * @returns 已替换引用的规格副本。
+ * @returns 已替换引用的规格（无变更时直接返回原 spec 引用）。
  */
 export declare function resolveComputedSpec(spec: GenuiSpec, result: ComputedEvaluation): GenuiSpec;

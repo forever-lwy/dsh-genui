@@ -59,12 +59,13 @@ interface Case {
 
 const cases: Case[] = [
   {
-    name: 'issue326 data table, default',
+    name: 'issue326 data table, nowrap',
     width: 818,
     node: {
       type: 'table',
       columns: ['店铺', '商品', '编码', '单价', '库存', '备注'],
       rows: ISSUE_326_ROWS,
+      wrap: false,
     },
   },
   {
@@ -74,16 +75,16 @@ const cases: Case[] = [
       type: 'table',
       columns: ['店铺', '商品', '编码', '单价', '库存', '备注'],
       rows: ISSUE_326_ROWS,
-      wrap: true,
     },
   },
   {
-    name: 'prose table, default',
+    name: 'prose table, nowrap',
     width: 640,
     node: {
       type: 'table',
       columns: ['实测样本', 'A 级（机械改）', 'B 级（结构改）'],
       rows: PROSE_ROWS,
+      wrap: false,
     },
   },
   {
@@ -93,7 +94,6 @@ const cases: Case[] = [
       type: 'table',
       columns: ['实测样本', 'A 级（机械改）', 'B 级（结构改）'],
       rows: PROSE_ROWS,
-      wrap: true,
     },
   },
   { name: 'long token, wrap', width: 400, node: {
@@ -104,6 +104,11 @@ const cases: Case[] = [
   } },
   { name: 'explicit newlines, wrap', width: 400, node: {
     type: 'table', wrap: true, columns: ['Text', 'Code'], rows: [['第一行\n第二行', 'print(1)\n    print(2)']],
+  } },
+  { name: 'numeric values, wrap', width: 360, node: {
+    type: 'table', wrap: true, columns: ['Date', 'Value', 'Code', 'Notes'],
+    types: ['text', 'text', 'num', 'text'],
+    rows: [['2026-12-08', '1,234,567.89', '12\n34', 'A description that should wrap.']],
   } },
   { name: 'narrow six columns, wrap', width: 320, node: {
     type: 'table', wrap: true, columns: ['店铺', '商品', '编码', '单价', '库存', '备注'], rows: ISSUE_326_ROWS,
@@ -154,6 +159,7 @@ const measurements = cases.map(testCase => {
     rowHeight: Math.round(row.getBoundingClientRect().height),
     cellWhiteSpace: getComputedStyle(cells[0]!).whiteSpace,
     cellWhiteSpaces: cells.map(cell => getComputedStyle(cell).whiteSpace),
+    cellAlignments: cells.map(cell => getComputedStyle(cell).textAlign),
     cellText: cells.map(cell => cell.textContent),
     codeWhiteSpace: table.querySelector('code') ? getComputedStyle(table.querySelector('code')!).whiteSpace : null,
     codeBackdropFilter: table.querySelector('code') ? getComputedStyle(table.querySelector('code')!).backdropFilter : null,

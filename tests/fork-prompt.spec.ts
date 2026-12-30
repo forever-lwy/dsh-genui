@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountSystemPrompt } from './helpers/host-session.ts'
 import * as GenUI from '../src/plugin/index.ts'
 import { buildGenuiSectionText } from '../src/plugin/prompt.ts'
 import { adaptSkillContent } from '../src/plugin/skill-content.ts'
@@ -83,7 +83,7 @@ describe('settings snapshot', () => {
 describe('plugin wiring', () => {
   async function boot(input: unknown, plugin: unknown = GenUI) {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await mountSystemPrompt(ctx)
     const registered = new Map<string, number>()
     ctx.provide('tools', {
       register(definition: { name: string }) {

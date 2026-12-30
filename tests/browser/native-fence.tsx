@@ -1,10 +1,11 @@
-/** Real rc.5 Slot renderer and primitives; synthetic messages, no model calls. */
+/** Real 0.4.0-rc.2 Slot renderer and primitives; synthetic messages, no model calls. */
 import * as React from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
 import * as ReactDOM from 'react-dom'
 import * as ReactDOMClient from 'react-dom/client'
 import * as cordis from '@deepseek-ai/cordis'
-import * as slotsCore from '@deepseek-ai/dsh-client-ui-slots'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import * as store from '@deepseek-ai/dsh-client-store'
 import { FenceCodeBlock } from '@deepseek-ai/dsh-client-ui-primitives'
 import { installNativeFenceRenderer } from '../../src/client/native-fence.tsx'
 import { GenuiSettings, type PathOp } from '../../src/client/settings.tsx'
@@ -17,9 +18,13 @@ const style = document.createElement('style')
 style.textContent = STANDALONE_THEME_CSS + 'body{font:15px system-ui;max-width:760px;margin:24px auto;padding:16px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}[data-chat-flow-kind]{padding:18px;border:1px solid #8884;margin:12px 0;border-radius:12px}pre{white-space:pre-wrap}'
 document.head.append(style)
 const modules = { react: React, 'react/jsx-runtime': jsxRuntime, 'react-dom': ReactDOM, 'react-dom/client': ReactDOMClient,
-  '@deepseek-ai/cordis': cordis, '@deepseek-ai/dsh-client-ui-slots': slotsCore }
+  '@deepseek-ai/cordis': cordis, '@deepseek-ai/dsh-client-store': store,
+  '@deepseek-ai/dsh-client-ui-primitives': primitives }
+window.__ModuleLoader__ = { load: ({ factory }) => { modules['@deepseek-ai/dsh-client-ui-slots'] = factory() } }
+new Function(await (await fetch('/__host-slots.js')).text())()
 let renderer
 window.__ModuleLoader__ = { load: ({ factory }) => { renderer = factory(name => {
+  if (!(name in modules)) name = name.replace(/\/client$/, '')
   if (!(name in modules)) throw new Error(`Unexpected host dependency ${name}`)
   return modules[name]
 }) } }
@@ -27,7 +32,8 @@ const response = await fetch('/__host-renderer.js')
 if (!response.ok) throw new Error('Host renderer bundle is unavailable')
 new Function(await response.text())()
 const ctx = new cordis.Context()
-await ctx.plugin(renderer)
+ctx.provide('modules', { activeRecords: () => [], subscribeModules: () => () => {} })
+renderer.apply(ctx)
 function atom(initial) {
   let value = initial
   const listeners = new Set<() => void>()
@@ -39,7 +45,7 @@ ctx.slots.installScope('session', { current: binding, bindingSource: () => bindi
   renderArea: (_value, { children }) => <>{children}</> })
 ctx.slots.provideRoot({ hooks: {} })
 const state = atom({ lang: 'dsh-ui', code: JSON.stringify({ title: 'Native fence', items: [
-  { type: 'text', content: 'DSH rc.5 native Markdown extension' },
+  { type: 'text', content: 'DSH 0.4.0-rc.2 native Markdown extension' },
   { type: 'input', id: 'choice', label: 'Choice' }, { type: 'submit', label: 'Send', action: 'continue' },
 ] }), streaming: true })
 function Shell({ renderSlot }) {

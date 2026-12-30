@@ -8,6 +8,8 @@ export declare const GENUI_LIMITS: {
     readonly maxString: 2000;
     /** Maximum length of a `code` body. */
     readonly maxCode: 12000;
+    /** Maximum iframe height for a file-backed visual (inline visuals stay at 4096). */
+    readonly maxVisualFileHeight: 20000;
     /** Copy preview only; clipboard text keeps the existing maxCode limit. */
     readonly maxCopyPreview: 2000;
     readonly maxCopyPreviewLines: 30;

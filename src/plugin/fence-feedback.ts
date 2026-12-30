@@ -22,21 +22,25 @@
  *
  * 检查会复用 renderer 在回合结束后的流程，包括 JSON 修复和坏节点清理；
  * 已经可以渲染的最终回复不会收到修正请求。
- * @module @changfenhuang/dsh-genui/plugin/fence-feedback
+ * @module @forever-lwy/dsh-genui/plugin/fence-feedback
  */
 
+import type { CountHost } from '../shared/usage.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionStore, UserMessage } from '@deepseek-ai/dsh-session'
 import { createHash, randomUUID } from 'node:crypto'
 import { fromMarkdown } from 'mdast-util-from-markdown'
-import { droppedNodeFailure } from './genui-diagnostic.ts'
+import { isRenderableProcess, processGenuiSpec } from '../client/guard.ts'
+import { bracketDiagnostic, COMMON_CAUSES, droppedNodeFailure, prunedNodeFailure, trailingContentGuidance } from './genui-diagnostic.ts'
+import { collectInlineContentWarnings } from './inline-content-diagnostic.ts'
+import { describeJsonFailureForProtocol } from '../shared/fence-repair.ts'
 import { resolveFence } from '../shared/fence-resolve.ts'
 import { isGenuiFenceLanguage } from '../shared/fence-language.ts'
 
 /** Plugin name recorded on every message this loop steers. */
-export const FEEDBACK_PLUGIN_NAME = '@changfenhuang/dsh-genui'
+export const FEEDBACK_PLUGIN_NAME = '@forever-lwy/dsh-genui'
 /** Source kind persisted by this plugin in Session format v4. */
 export const FEEDBACK_SOURCE_KIND = `plugin:${FEEDBACK_PLUGIN_NAME}` as const
 
@@ -51,10 +55,6 @@ export const MAX_CORRECTIONS_PER_TURN = 2
 /** Marker prefix written by older plugin versions. */
 const LEGACY_MARKER_PREFIX = '[genui 自修 #'
 
-/** Read one language token (≤3 spaces indent); backticks are invalid in a backtick info string. */
-const FENCE_OPEN = /^ {0,3}```[ \t]*([^` \t]+)[ \t]*$/u
-/** Any fence closer (the renderer never nests fences in one body). */
-const FENCE_CLOSE = /^ {0,3}```[ \t]*$/u
 const MISPLACED_FENCE_OPEN = /[^\s`][^\r\n]*?```[ \t]*([^`\s]+)[ \t]*\r?\n/u
 /** Upper bound on fences inspected per reply — a reply is text, not a corpus. */
 const MAX_FENCES = 40
@@ -69,31 +69,55 @@ export interface ExtractedFence {
   readonly index: number
 }
 
+interface MarkdownCodeNode {
+  type: string
+  lang?: string | null
+  value?: string
+  children?: MarkdownCodeNode[]
+  position?: { start: { offset?: number }; end: { offset?: number } }
+}
+
+/** 基于源码起止偏移判断 CommonMark 围栏代码块是否带有合法闭合行。 */
+function isClosedFence(text: string, node: MarkdownCodeNode): boolean {
+  const start = node.position?.start.offset
+  const end = node.position?.end.offset
+  if (start === undefined || end === undefined) return false
+  const lines = text.slice(start, end).split(/\r?\n/u)
+  if (lines.length < 2) return false
+  const openMatch = /^ {0,3}(`{3,}|~{3,})/u.exec(lines[0] ?? '')
+  if (openMatch === null) return false
+  const marker = openMatch[1]!
+  const char = marker[0]!
+  const lastLine = (lines[lines.length - 1] ?? '').replace(/^(?:[ \t]*>[ \t]*)+/u, '')
+  const closePattern = new RegExp(`^ {0,3}${char}{${marker.length},}[ \\t]*$`, 'u')
+  return closePattern.test(lastLine)
+}
+
 /**
- * Extract every ```dsh-ui fence from one assistant reply.
+ * Extract every GenUI fence from one assistant reply using CommonMark AST.
  *
  * @param text - the assistant message text.
  * @returns the fences in document order (at most {@link MAX_FENCES}).
  */
 export function extractDshUiFences(text: string): ExtractedFence[] {
-  const lines = text.split('\n')
+  if (!/dsh-ui/i.test(text)) return []
   const fences: ExtractedFence[] = []
-  let open: { start: number; index: number } | null = null
-  for (let line = 0; line < lines.length; line++) {
-    const current = lines[line] ?? ''
-    if (open === null) {
-      const label = FENCE_OPEN.exec(current)?.[1]
-      if (isGenuiFenceLanguage(label)) open = { start: line + 1, index: fences.length + 1 }
-      continue
+  const visit = (node: MarkdownCodeNode): void => {
+    if (fences.length >= MAX_FENCES) return
+    if (node.type === 'code' && isGenuiFenceLanguage(node.lang)) {
+      fences.push({
+        raw: node.value ?? '',
+        closed: isClosedFence(text, node),
+        index: fences.length + 1,
+      })
+      return
     }
-    if (!FENCE_CLOSE.test(current)) continue
-    fences.push({ raw: lines.slice(open.start, line).join('\n'), closed: true, index: open.index })
-    open = null
-    if (fences.length >= MAX_FENCES) return fences
+    for (const child of node.children ?? []) {
+      visit(child)
+      if (fences.length >= MAX_FENCES) return
+    }
   }
-  if (open !== null && fences.length < MAX_FENCES) {
-    fences.push({ raw: lines.slice(open.start).join('\n'), closed: false, index: open.index })
-  }
+  visit(fromMarkdown(text) as unknown as MarkdownCodeNode)
   return fences
 }
 
@@ -129,19 +153,47 @@ export function fenceFailures(text: string): FenceFailure[] {
 function misplacedFenceFailures(text: string): FenceFailure[] {
   if (!MISPLACED_FENCE_OPEN.test(text)) return []
   const failures: FenceFailure[] = []
-  for (const node of fromMarkdown(text).children) {
-    if (node.type !== 'paragraph' || node.position === undefined) continue
-    const paragraph = text.slice(node.position.start.offset, node.position.end.offset)
-    const opener = MISPLACED_FENCE_OPEN.exec(paragraph)
-    if (opener === null || !isGenuiFenceLanguage(opener[1])) continue
-    const raw = paragraph.slice(opener.index + opener[0].length)
-    if (resolveFence(raw, { settled: true }).spec === null) continue
-    failures.push({
-      index: failures.length + 1,
-      fingerprint: fenceFingerprint(raw),
-      detail: 'error=misplaced_fence_opening\nrequired=fence_opening_on_own_line',
-    })
+  const visit = (node: MarkdownCodeNode): void => {
+    if (failures.length >= MAX_FENCES) return
+    if (node.type === 'paragraph') {
+      const start = node.position?.start.offset
+      const end = node.position?.end.offset
+      if (start !== undefined && end !== undefined) {
+        const paragraph = text.slice(start, end)
+        const opener = MISPLACED_FENCE_OPEN.exec(paragraph)
+        if (opener !== null && isGenuiFenceLanguage(opener[1])) {
+          const raw = paragraph
+            .slice(opener.index + opener[0].length)
+            .replace(/^[ \t]*>[ \t]?/gmu, '')
+            .replace(/\r?\n {0,3}(?:`{3,}|~{3,})[ \t]*$/u, '')
+          const resolution = resolveFence(raw, { settled: true })
+          const trimmed = raw.trim()
+          const looksLikeJsonPayload = trimmed.startsWith('{')
+            || trimmed.startsWith('[')
+            || resolution.spec !== null
+            || resolution.processed !== null
+            || resolution.unconsumedText !== undefined
+          if (looksLikeJsonPayload) {
+            const innerDetail = fenceFailureDetail({ raw, closed: true, index: failures.length + 1 })
+            const detail = innerDetail === null
+              ? 'error=misplaced_fence_opening\nrequired=fence_opening_on_own_line'
+              : `error=misplaced_fence_opening\nrequired=fence_opening_on_own_line\n${innerDetail}`
+            failures.push({
+              index: failures.length + 1,
+              fingerprint: fenceFingerprint(raw),
+              detail,
+            })
+          }
+        }
+      }
+      return
+    }
+    for (const child of node.children ?? []) {
+      visit(child)
+      if (failures.length >= MAX_FENCES) return
+    }
   }
+  visit(fromMarkdown(text) as unknown as MarkdownCodeNode)
   return failures
 }
 
@@ -149,9 +201,22 @@ function misplacedFenceFailures(text: string): FenceFailure[] {
 function fenceFailureDetail(fence: ExtractedFence): string | null {
   const resolution = resolveFence(fence.raw, { settled: true })
   if (resolution.unconsumedText !== undefined) {
-    return 'error=unconsumed_content\nrequired=close_fence_before_following_content\npreserve_unconsumed_content=true'
+    return ['error=unconsumed_content', ...trailingContentGuidance(resolution.unconsumedText)].join('\n')
   }
-  if (resolution.spec !== null) return null
+  if (resolution.spec !== null) {
+    if (resolution.processed !== null && !isRenderableProcess(resolution.processed)) {
+      const renderedNativeCount = processGenuiSpec(resolution.spec, { deferPanelReferences: true }).renderedNativeCount
+      const pruned = prunedNodeFailure(resolution.processed, resolution.value, renderedNativeCount)
+      if (pruned !== undefined) return pruned.join('\n')
+    }
+    const inlineWarnings = collectInlineContentWarnings(resolution.spec)
+    if (inlineWarnings.length > 0) {
+      return inlineWarnings
+        .map(warning => `warning=block_markdown path=${warning.path} kind=${warning.kind} replacement=${warning.replacement}`)
+        .join('\n')
+    }
+    return null
+  }
   // 缺少 Markdown 收尾不等于渲染失败；先复用 renderer 判断，避免把已显示的卡片重发（#288）。
   if (!fence.closed) return 'error=unterminated_fence\nrequired=closing_fence'
   if (resolution.processed !== null) {
@@ -159,7 +224,14 @@ function fenceFailureDetail(fence: ExtractedFence): string | null {
     return dropped?.join('\n')
       ?? ['error=invalid_spec', ...resolution.processed.errors.map(error => `diagnostic=${JSON.stringify(error)}`)].join('\n')
   }
-  return 'error=invalid_json\nrepair=failed'
+  const jsonFailure = describeJsonFailureForProtocol(fence.raw)
+  return [
+    'error=invalid_json',
+    ...(jsonFailure === null ? [] : [`detail=${JSON.stringify(jsonFailure)}`]),
+    ...bracketDiagnostic(fence.raw),
+    'repair=failed',
+    COMMON_CAUSES,
+  ].join('\n')
 }
 
 /**
@@ -173,7 +245,9 @@ export function fenceCorrectionText(failures: readonly FenceFailure[]): string {
     .map(failure => `fence=${failure.index}\nfingerprint=${failure.fingerprint}\n${failure.detail}`)
     .join('\n\n')
   const marker = failures.map(failure => `${MARKER_PREFIX}${failure.fingerprint}]`).join(' ')
-  const next = failures.some(failure => failure.detail.startsWith('error=unconsumed_content'))
+  // Extra components belong inside the corrected fence. Only prose or an
+  // unknown tail needs a second, separate part of the answer (#418, #488).
+  const next = failures.some(failure => failure.detail.includes('required=close_fence_before_following_content'))
     ? 'resend_corrected_fence_and_preserved_text' : 'resend_corrected_fence_only'
   return `${marker}\n\n[genui-fence-repair]\nstatus=render_failed\nfences=${failures.length}\nnext=${next}\nrepeat_rendered_content=false\nreply_language=conversation\n\n${body}\n`
 }
@@ -274,7 +348,7 @@ export interface FenceFeedbackPlanInput {
   /** Turn {@link correctionsThisTurn} counts (stale counts are ignored). */
   readonly correctionsTurn?: number | undefined
   /** Whether the host has registered the `render_ui` tool. Defaults to enabled. */
-  readonly renderUiToolEnabled?: boolean | undefined
+  readonly renderUiToolEnabled?: (() => boolean) | boolean | undefined
 }
 
 /** A correction the caller must account for before steering. */
@@ -309,7 +383,7 @@ export function planFenceFeedback(input: FenceFeedbackPlanInput): FenceFeedbackP
   const used = input.correctionsTurn === input.turn ? (input.correctionsThisTurn ?? 0) : 0
   if (used >= MAX_CORRECTIONS_PER_TURN) return null
   const detected = fenceFailures(input.text)
-  if (input.validatedThisTurn) detected.push(...misplacedFenceFailures(input.text))
+  detected.push(...misplacedFenceFailures(input.text))
   const failures = detected.filter(failure => !input.correctedSpec.has(failure.fingerprint))
   if (failures.length > 0) {
     return {
@@ -324,7 +398,7 @@ export function planFenceFeedback(input: FenceFeedbackPlanInput): FenceFeedbackP
   if (input.validatedThisTurn !== true || input.deliveredThisTurn === true) return null
   if (input.deliveryRemindedTurns?.has(input.turn) === true) return null
   return {
-    text: missingBodyCorrectionText(input.turn, used + 1, input.renderUiToolEnabled ?? true),
+    text: missingBodyCorrectionText(input.turn, used + 1, typeof input.renderUiToolEnabled === 'function' ? input.renderUiToolEnabled() : input.renderUiToolEnabled ?? true),
     fingerprints: [],
     turn: input.turn,
     kind: 'delivery',
@@ -341,10 +415,21 @@ export function planFenceFeedback(input: FenceFeedbackPlanInput): FenceFeedbackP
  * @returns the message text to steer into the running turn.
  */
 export function missingBodyCorrectionText(turn: number, attempt = 1, renderUiToolEnabled = true): string {
-  const head = `${MARKER_PREFIX}turn-${turn}]\n\n[genui-fence-repair]\nstatus=nothing_delivered\nfences=0\nnext=emit_fence_in_body\nrepeat_rendered_content=false\nreply_language=conversation\n\n`
-  const emphasis = attempt <= 1 ? '' : `（第 ${attempt} 次提醒）`
-  const renderUiInstruction = renderUiToolEnabled ? '，或明确调用 render_ui' : ''
-  return `${head}本轮尚未产生正式回答，也没有通过支持的通道交付结果${emphasis}。请根据用户当前请求完成正式答复；需要 UI 时，在回答正文输出你最终选定的 dsh-ui 围栏${renderUiInstruction}。可以修改或放弃此前候选；不能完成时，请在正文说明原因。\n`
+  const channels = renderUiToolEnabled ? 'dsh-ui_fence,render_ui' : 'dsh-ui_fence'
+  return [
+    `${MARKER_PREFIX}turn-${turn}]`,
+    '',
+    '[genui-fence-repair]',
+    'status=nothing_delivered',
+    'fences=0',
+    `attempt=${attempt}`,
+    `channels=${channels}`,
+    'next=emit_fence_in_body',
+    'fallback=explain_reason_in_body',
+    'repeat_rendered_content=false',
+    'reply_language=conversation',
+    '',
+  ].join('\n')
 }
 
 /**
@@ -549,14 +634,13 @@ function isFeedbackSource(source: { kind?: unknown; plugin?: unknown } | undefin
  * @param enabled - 是否启用同回合围栏修正。
  * @param renderUiToolEnabled - 是否已注册 `render_ui` 工具。
  */
-export function installFenceFeedback(
-  ctx: Context,
-  enabledInput: boolean | (() => boolean),
-  renderUiToolInput: boolean | (() => boolean) = true,
-): void {
-  // Fork: settings are volatile, so both switches are read per use.
-  const isEnabled = typeof enabledInput === 'function' ? enabledInput : () => enabledInput
-  const renderUiToolOn = typeof renderUiToolInput === 'function' ? renderUiToolInput : () => renderUiToolInput
+type Flag = boolean | (() => boolean)
+
+function flagText(flag: Flag | undefined, fallback: boolean): boolean {
+  return typeof flag === 'function' ? flag() : flag ?? fallback
+}
+
+export function installFenceFeedback(ctx: Context, enabled: Flag, renderUiToolEnabled: Flag = true, count?: CountHost): void {
   const sessions = new Map<string, SessionFeedback>()
   const stateOf = (sessionId: string): SessionFeedback => {
     let state = sessions.get(sessionId)
@@ -591,7 +675,7 @@ export function installFenceFeedback(
     state.currentTurn = turn
   }
 
-  const observeEvent = (session: Session, event: SessionEvent): void => {
+  const observeEvent = (session: Session, event: SessionEvent, live = false): void => {
     const sessionId = String(session.id)
     if (event.type === 'turn/start') {
       // The formal turn boundary: whatever happened in the previous turn is
@@ -605,13 +689,22 @@ export function installFenceFeedback(
       return
     }
     if (event.type === 'assistant/message') {
-      const content = (event.data as { message?: { content?: unknown } }).message?.content
-      const text = textOfContent(content)
       const state = stateOf(sessionId)
       state.isSubagent = session.header.parentSession !== undefined
+      if (state.isSubagent) return
+      const content = (event.data as { message?: { content?: unknown } }).message?.content
+      const text = textOfContent(content)
       // Fences are read from the BODY only: a draft in the reasoning block is not
       // a delivery and must not become one.
-      state.text = state.validatedThisTurn || extractDshUiFences(text).length > 0 ? text : ''
+      const fences = extractDshUiFences(text).length
+      if (live && text.trim()) {
+        count?.('assistant.message')
+        if (fences) {
+          count?.('assistant.with_fence')
+          count?.('assistant.fences', fences)
+        }
+      }
+      state.text = state.validatedThisTurn || fences > 0 || MISPLACED_FENCE_OPEN.test(text) ? text : ''
       // Delivery is sticky for the turn: once a body text exists, the turn has
       // answered and must never be corrected into publishing again. A
       // `render_ui` call in the content proves nothing here — its result does.
@@ -622,8 +715,8 @@ export function installFenceFeedback(
       const data = event.data as { name?: unknown; callId?: unknown }
       const state = stateOf(sessionId)
       state.isSubagent = session.header.parentSession !== undefined
-      // validate_dsh_ui is the FORMAL signal that this turn is GenUI-related.
-      if (data.name === 'validate_dsh_ui') state.validatedThisTurn = true
+      // validate_dsh_ui and render_ui are FORMAL signals that this turn is GenUI-related.
+      if (data.name === 'validate_dsh_ui' || data.name === DELIVERY_TOOL) state.validatedThisTurn = true
       // The result — not the call — decides whether render_ui delivered.
       if (data.name === DELIVERY_TOOL && typeof data.callId === 'string') {
         state.pendingRenders.add(data.callId)
@@ -673,13 +766,33 @@ export function installFenceFeedback(
   }
 
   const restoreHistory = (session: Session): void => {
-    if (sessions.has(String(session.id))) return
-    for (const event of session.snapshotEvents()) observeEvent(session, event)
+    const sessionId = String(session.id)
+    if (sessions.has(sessionId)) return
+    const state = stateOf(sessionId)
+    state.isSubagent = session.header.parentSession !== undefined
+    if (state.isSubagent) return
+    const events = session.snapshotEvents()
+    let startIndex = 0
+    let lastUserPromptIndex = -1
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]!
+      if (event.type === 'turn/start') {
+        startIndex = i
+        lastUserPromptIndex = -1
+        break
+      }
+      if (lastUserPromptIndex < 0 && event.type === 'user/message') {
+        const source = (event.data as { source?: { kind?: unknown } }).source
+        if (source?.kind === 'user') lastUserPromptIndex = i
+      }
+    }
+    if (startIndex === 0 && lastUserPromptIndex >= 0) startIndex = lastUserPromptIndex
+    for (let i = startIndex; i < events.length; i++) observeEvent(session, events[i]!)
   }
   ctx.on('session/event', (session, event) => {
     // 服务注入是异步的；首条实时事件也先接管历史，避免丢失旧纠错次数。
     restoreHistory(session)
-    observeEvent(session, event)
+    observeEvent(session, event, true)
   })
   ctx.on('session/created', restoreHistory)
   const restoreSessions = (sessionCtx: Context): void => {
@@ -695,11 +808,11 @@ export function installFenceFeedback(
     if (options.sessionId === undefined || options.purpose !== undefined) return next()
     const state = sessions.get(String(options.sessionId))
     if (state?.validatedThisTurn !== true || state.isSubagent) return next()
-    return retryUndeliveredGenuiStream(options, next(), state, isEnabled())
+    return retryUndeliveredGenuiStream(options, next(), state, flagText(enabled, true))
   }, { global: true })
 
   ctx.on('agent/turn-stopping', ({ agent, turn, signal }): void => {
-    if (!isEnabled()) return
+    if (!flagText(enabled, true)) return
     // A child session's fence belongs to a parent reply, and an aborted turn is
     // on its way out: never steer into either.
     if (agent.session.header.parentSession !== undefined) return
@@ -721,7 +834,7 @@ export function installFenceFeedback(
       aborted: signal.aborted,
       correctionsThisTurn: usedThisTurn,
       correctionsTurn: state.correctionsTurn,
-      renderUiToolEnabled: renderUiToolOn(),
+      renderUiToolEnabled: flagText(renderUiToolEnabled, true),
     })
     if (plan === null) return
     // Account BEFORE sending: a re-entrant boundary must not deliver twice.
@@ -733,7 +846,9 @@ export function installFenceFeedback(
       const message = createFeedbackMessage(plan.text, agent.session.header.version)
       state.accountedCorrectionMessageIds.add(message.id)
       agent.steer(message)
+      count?.(plan.kind === 'render' ? 'feedback.repair' : 'feedback.delivery')
     } catch (error) {
+      count?.('feedback.failed')
       ctx.logger?.warn?.(`dsh-genui: fence feedback steering failed (${error instanceof Error ? error.message : String(error)})`)
     }
   })

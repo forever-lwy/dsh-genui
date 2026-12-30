@@ -6,10 +6,12 @@ const { renderMermaidMock } = vi.hoisted(() => ({ renderMermaidMock: vi.fn() }))
 vi.mock('../src/client/mermaid-lazy.ts', () => ({ renderMermaid: renderMermaidMock }))
 
 import { MermaidNode } from '../src/client/blocks/advanced.tsx'
+import { setGenuiBaseUrl } from '../src/client/base-url.ts'
 import type { GenuiMermaid } from '../src/client/spec.ts'
 
 afterEach(() => {
   cleanup()
+  setGenuiBaseUrl('')
   renderMermaidMock.mockReset()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -78,6 +80,18 @@ describe('Mermaid render state', () => {
       expect(rendered!.innerHTML).toContain('valid diagram')
     })
     expect(screen.queryByText('图表渲染失败，已显示源码')).toBeNull()
+  })
+
+  it('recovers a mounted Mermaid fallback after a late baseUrl and does not redraw a ready diagram', async () => {
+    renderMermaidMock
+      .mockRejectedValueOnce(new Error('asset 404'))
+      .mockResolvedValueOnce('<svg><text>prefix diagram</text></svg>')
+    const view = render(<MermaidNode node={node('graph TD\nA --> B')} />)
+    await screen.findByText('图表渲染失败，已显示源码')
+    act(() => setGenuiBaseUrl('https://gw.example.com/ws'))
+    await waitFor(() => expect(view.container.querySelector('[data-genui-mermaid] svg')?.textContent).toBe('prefix diagram'))
+    act(() => setGenuiBaseUrl('https://gw.example.com/other'))
+    expect(renderMermaidMock).toHaveBeenCalledTimes(2)
   })
 
   it('clears an old rendered SVG while new code is loading', async () => {
@@ -397,5 +411,51 @@ describe('Mermaid render scheduling', () => {
     expect(await canceled).toMatchObject({ name: 'AbortError' })
     expect(await next).toBe('<svg/>')
     expect(draw).toHaveBeenCalledTimes(2)
+  })
+
+  it('caps continuous scroll deferral so streaming auto-scroll cannot starve a queued diagram', async () => {
+    vi.useFakeTimers()
+    document.dispatchEvent(new Event('scroll'))
+    await vi.advanceTimersByTimeAsync(250)
+    const draw = vi.fn(async () => '<svg><text>rendered-during-scroll</text></svg>')
+    engine(draw)
+    const job = scheduled.renderMermaid('streaming-diagram')
+    // Simulate continuous streaming auto-scroll every 120ms for 720ms (> 600ms cap).
+    for (let elapsed = 0; elapsed < 720; elapsed += 120) {
+      document.dispatchEvent(new Event('scroll'))
+      await vi.advanceTimersByTimeAsync(120)
+    }
+    expect(draw).toHaveBeenCalledTimes(1)
+    await expect(job).resolves.toContain('rendered-during-scroll')
+  })
+
+  it('unblocks queued diagrams when the head job aborts while waiting on a hung mermaid script load', async () => {
+    vi.useFakeTimers()
+    document.dispatchEvent(new Event('scroll'))
+    await vi.advanceTimersByTimeAsync(250)
+    delete (window as unknown as { __GenuiAssets__?: unknown }).__GenuiAssets__
+
+    const controller = new AbortController()
+    const job1 = scheduled.renderMermaid('hung-first', { signal: controller.signal }).catch(error => error)
+    const job2 = scheduled.renderMermaid('queued-second')
+    // Trigger pump so job1 starts awaiting loadGenuiAsset('mermaid').
+    await vi.advanceTimersByTimeAsync(0)
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[data-genui-mermaid-measure]')!
+    expect(frame).not.toBeNull()
+
+    // Abort job1 while script load is still pending: queue lock must release for job2.
+    controller.abort()
+    expect(await job1).toMatchObject({ name: 'AbortError' })
+
+    // Now finish loading mermaid.js: job2 must receive the engine and render.
+    const draw = vi.fn(async (code: string) => `<svg>${code}</svg>`)
+    ;(frame.contentDocument!.defaultView as unknown as Record<string, unknown>).__GenuiAssets__ = {
+      mermaid: { renderMermaid: draw },
+    }
+    frame.contentDocument!.head.querySelector('script')!.dispatchEvent(new Event('load'))
+    await vi.runAllTimersAsync()
+    expect(await job2).toBe('<svg>queued-second</svg>')
+    expect(draw).toHaveBeenCalledTimes(1)
+    frame.remove()
   })
 })

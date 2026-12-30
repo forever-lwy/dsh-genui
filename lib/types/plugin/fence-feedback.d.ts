@@ -22,14 +22,15 @@
  *
  * 检查会复用 renderer 在回合结束后的流程，包括 JSON 修复和坏节点清理；
  * 已经可以渲染的最终回复不会收到修正请求。
- * @module @changfenhuang/dsh-genui/plugin/fence-feedback
+ * @module @forever-lwy/dsh-genui/plugin/fence-feedback
  */
+import type { CountHost } from '../shared/usage.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import type { UserMessage } from '@deepseek-ai/dsh-session';
 /** Plugin name recorded on every message this loop steers. */
-export declare const FEEDBACK_PLUGIN_NAME = "@changfenhuang/dsh-genui";
+export declare const FEEDBACK_PLUGIN_NAME = "@forever-lwy/dsh-genui";
 /** Source kind persisted by this plugin in Session format v4. */
-export declare const FEEDBACK_SOURCE_KIND: "plugin:@changfenhuang/dsh-genui";
+export declare const FEEDBACK_SOURCE_KIND: "plugin:@forever-lwy/dsh-genui";
 /**
  * 同一个 turn 内 fence-feedback correction 的共享上限。
  * Render failure 和 nothing-delivered reminder 共用该 budget；各自的 ledger 独立阻止重复修正。
@@ -45,7 +46,7 @@ export interface ExtractedFence {
     readonly index: number;
 }
 /**
- * Extract every ```dsh-ui fence from one assistant reply.
+ * Extract every GenUI fence from one assistant reply using CommonMark AST.
  *
  * @param text - the assistant message text.
  * @returns the fences in document order (at most {@link MAX_FENCES}).
@@ -106,7 +107,7 @@ export interface FenceFeedbackPlanInput {
     /** Turn {@link correctionsThisTurn} counts (stale counts are ignored). */
     readonly correctionsTurn?: number | undefined;
     /** Whether the host has registered the `render_ui` tool. Defaults to enabled. */
-    readonly renderUiToolEnabled?: boolean | undefined;
+    readonly renderUiToolEnabled?: (() => boolean) | boolean | undefined;
 }
 /** A correction the caller must account for before steering. */
 export interface FenceFeedbackPlan {
@@ -152,4 +153,6 @@ export declare function missingBodyCorrectionText(turn: number, attempt?: number
  * @param enabled - 是否启用同回合围栏修正。
  * @param renderUiToolEnabled - 是否已注册 `render_ui` 工具。
  */
-export declare function installFenceFeedback(ctx: Context, enabledInput: boolean | (() => boolean), renderUiToolInput?: boolean | (() => boolean)): void;
+type Flag = boolean | (() => boolean);
+export declare function installFenceFeedback(ctx: Context, enabled: Flag, renderUiToolEnabled?: Flag, count?: CountHost): void;
+export {};

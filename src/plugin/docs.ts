@@ -102,10 +102,7 @@ export function answerDocs(index: DocIndex, config: GenuiConfig, args: unknown):
   return [`[genui-docs] ${picked.map(section => section.key.split(' / ')[0]).join(', ') || 'none'}`, ...parts, ...notes].join('\n\n')
 }
 
-const DESCRIPTION =
-  'GenUI reference on demand: fields, variants, limits and examples for the dsh-ui components and topics you are about to use. '
-  + 'Call it once you have decided which components a reply needs (only for ones not read earlier in this conversation), then write the fence. '
-  + 'items: component type names (e.g. "table", "chart", "choices", "diagram") and/or topics: layouts, theme, html, interaction, when, computed, rich-text, local-files, icon-names.'
+const DESCRIPTION = 'Read dsh-ui fields and examples by component or topic. Reuse earlier results. Topics include layouts, theme, html, interaction, when, computed, rich-text, local-files and icon-names.'
 
 const PARAMETERS: Record<string, unknown> = {
   type: 'object',

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { AnswersState } from './state.ts';
 import type { GenuiChart, GenuiTable } from '../spec.ts';
 export declare const CHART_COLORS: string[];
 /**
@@ -16,6 +17,10 @@ export declare const TableNode: import("react").NamedExoticComponent<{
     filterValue?: string | undefined;
     /** Live value of `node.sortField`: a column header to sort by. */
     sortValue?: string | undefined;
+    /** Keep unrelated form edits out of this memoized table. */
+    selection?: string | undefined;
+    setField?: AnswersState["setField"] | undefined;
+    setViewFocus?: AnswersState["setViewFocus"];
     /** Renders a row's detail nodes. Supplied by render-node so the table never
      *  has to import the renderer back (import cycle). The details lookup index
      *  identifies the occurrence even when rows are sorted or arrays are reused. */
@@ -31,20 +36,31 @@ export declare const ChartNode: import("react").NamedExoticComponent<{
     /** Live value of the control bound via `chart.filter`; keeps matching
      *  categories only (label substring), so a chart is explorable locally. */
     filterValue?: string | undefined;
+    /** Optional block answers for category click cross-linking and silent viewFocus. */
+    answers?: AnswersState | undefined;
 }>;
 /** Bars: one column per datum (grouped bars when `series` is present).
  *  Single-series bars render against a true zero line, so negative values
  *  draw downward instead of clamping to zero height. */
 export declare const BarsNode: import("react").NamedExoticComponent<{
     chart: GenuiChart;
+    selected?: string | undefined;
+    selectable?: boolean | undefined;
+    onToggleItem?: ((label: string, value?: string) => void) | undefined;
 }>;
 /** Line: responsive polyline with an area wash, nice y ticks and sampled x
  *  labels drawn in SVG at their real size. */
 export declare const LineChartNode: import("react").NamedExoticComponent<{
     chart: GenuiChart;
+    selected?: string | undefined;
+    selectable?: boolean | undefined;
+    onToggleItem?: ((label: string, value?: string) => void) | undefined;
 }>;
 /** Donut: share of total with a center total and a legend that shows each
  *  slice's value AND percentage (the old legend was unstyled text). */
 export declare const DonutNode: import("react").NamedExoticComponent<{
     chart: GenuiChart;
+    selected?: string | undefined;
+    selectable?: boolean | undefined;
+    onToggleItem?: ((label: string, value?: string) => void) | undefined;
 }>;

@@ -8,3 +8,16 @@ import type { GenuiSpec } from '../client/spec.ts';
  * there is nothing to merge into. Export for tests.
  */
 export declare function mergePanelSpecs(prev: GenuiSpec | null, next: GenuiSpec): GenuiSpec;
+/**
+ * Apply a lightweight `patch` spec to the current panel spec:
+ * - nodes matching an `id` in `patch.items` are replaced in place (recursing
+ *   into `row`, `col`, `grid`, `card`, `carousel`, `tabs`, `accordion`, `list`,
+ *   and `table.details`);
+ * - nodes whose `id` is listed in `patch.removeIds` (and not replaced by
+ *   `patch.items`) are removed;
+ * - items in `patch.items` that did not match an existing node are appended to
+ *   the root `items` tail in order;
+ * - `computed` fields are upserted by `id`;
+ * - `title` overrides when provided by `patch`.
+ */
+export declare function patchPanelSpecs(prev: GenuiSpec | null, patch: GenuiSpec): GenuiSpec;

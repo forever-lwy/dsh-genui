@@ -21,14 +21,14 @@
  *
  */
 import type { GenuiSpec } from './spec.ts';
-export { mergePanelSpecs } from '../shared/panel-merge.ts';
+export { mergePanelSpecs, patchPanelSpecs } from '../shared/panel-merge.ts';
 /** Panel scale limits — adjustable defaults (design doc: scale limits are
  *  configurable, not law). Folds read the CURRENT limits, so tuning applies
  *  from the next operation on. */
 export declare const PANEL_LIMITS: {
     /** Max nodes in the folded panel snapshot. */
     readonly maxNodes: 200;
-    /** Max append operations kept after the latest replace. */
+    /** Max append/patch operations kept after the latest replace. */
     readonly maxAppends: 200;
 };
 type PanelLimits = {
@@ -44,7 +44,7 @@ export interface PanelOperation {
     /** Stable source identity (fence source id or `['render_ui', callId]`). */
     sourceId: string;
     order: PanelOrder;
-    mode: 'replace' | 'append';
+    mode: 'replace' | 'append' | 'patch';
     spec: GenuiSpec;
 }
 export type PanelOperationStatus = 'accepted' | 'idempotent' | 'blocked' | 'overflow' | 'invalid';
@@ -61,7 +61,9 @@ export declare function applyPanelOperation(sessionId: string, op: PanelOperatio
  * the panel. A later real operation (order[0] > barrier) replaces or merges
  * into the override as usual.
  */
-export declare function setLocalPanel(sessionId: string, spec: GenuiSpec | null): void;
+export declare function setLocalPanel(sessionId: string, spec: GenuiSpec | null, options?: {
+    toolId?: string | null;
+}): void;
 /** Log one budget-overflow diagnostic per source (replays stay silent). */
 export declare function diagnosePanelBudget(sessionId: string, sourceId: string): void;
 /** Tear down a session's panel state (session destroy / hard clear). Memory
@@ -75,15 +77,38 @@ export declare function clearSessionPanel(sessionId: string): void;
 /** Current folded spec for a session (useSyncExternalStore getSnapshot).
  * Lazily hydrates from localStorage on first access after a reload. */
 export declare function getPanelSpec(sessionId: string): GenuiSpec | null;
-/** 返回面板状态标识；追加沿用基项标识，替换操作使用自身内容标识。 */
+/** 返回面板状态标识；收藏工具使用跨会话独立的 `tool:<toolId>`，其余沿用会话内容标识。 */
 export declare function getPanelStateKey(sessionId: string): string | undefined;
+/** 返回当前面板绑定的收藏工具 ID，普通会话面板返回 null。 */
+export declare function getPanelToolId(sessionId: string): string | null;
 /** 返回追加操作的当前错误；较早操作解决依赖后会清除错误。 */
 export declare function getPanelOperationError(sessionId: string, sourceId: string): string | null;
 /** Subscribe to panel changes. Returns the disposer. */
 export declare function subscribePanel(listener: () => void): () => void;
+export interface PanelExpandRequest {
+    readonly token: number;
+    readonly drawer?: 'templates' | 'tools';
+    readonly query?: string;
+}
 /** Request the panel dock to expand for a session (e.g. the /panel command). */
 export declare function requestPanelExpand(sessionId: string): void;
+/** Request the panel dock to expand directly to a drawer tab (optionally with a search query). */
+export declare function requestPanelDrawer(sessionId: string, drawer: 'templates' | 'tools', query?: string): void;
+/** Current expand request for a session (useSyncExternalStore getSnapshot). */
+export declare function getPanelExpandRequest(sessionId: string): PanelExpandRequest;
 /** Current expand token for a session (useSyncExternalStore getSnapshot). */
 export declare function getPanelExpandToken(sessionId: string): number;
 /** Subscribe to expand requests. Returns the disposer. */
 export declare function subscribePanelExpand(listener: () => void): () => void;
+/** Visible panel-level notice (e.g. `/panel <instruction>` send failure + retry). */
+export interface PanelNotice {
+    readonly kind: 'error';
+    readonly message: string;
+    readonly retry?: () => void | Promise<void>;
+}
+/** Set or clear a session's panel notice. */
+export declare function setPanelNotice(sessionId: string, notice: PanelNotice | null): void;
+/** Current panel notice for a session (useSyncExternalStore getSnapshot). */
+export declare function getPanelNotice(sessionId: string): PanelNotice | null;
+/** Subscribe to panel notice changes. Returns the disposer. */
+export declare function subscribePanelNotice(listener: () => void): () => void;

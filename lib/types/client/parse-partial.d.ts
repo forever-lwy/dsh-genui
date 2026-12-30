@@ -37,25 +37,78 @@ export interface PartialCandidate {
     end: number;
     closingSuffix: string;
 }
+/** Result of a partial parse attempt including structural metadata for
+ *  streaming repair gating and settled truncation detection. */
+export interface PartialParseMeta {
+    spec: GenuiSpec | null;
+    /** True when the root value appears structurally closed (balanced root
+     *  brackets or closed top-level JSON string). */
+    rootClosed: boolean;
+    /** True when `spec` came from a prefix candidate rather than a full parse. */
+    isPartialPrefix: boolean;
+    /** True when the parsed result changed since the previous incremental scan. */
+    changed: boolean;
+}
 /** Single left-to-right pass over the raw body. Tracks the bracket stack
  *  (skipping strings/escapes correctly) and records:
  *  - every position where the prefix is fully balanced (trailing comma or
  *    fence tail) — candidate with an empty closing suffix;
- *  - every top-level `items[]` component close — candidate with the root
- *    array/object closed (an unfinished trailing component is dropped). Nested
- *    object closes are not candidates because their component is still partial.
- *  Candidates are ring-buffered to the attempts budget (the LAST pushes are
- *  the longest), then returned longest-first, deduplicated by end. The scan
- *  stops at the first unbalanced close — earlier balanced prefixes remain
- *  valid candidates.
+ *  - every top-level `items[]` component close (shallow tier, protected from
+ *    eviction by deep nested arrays) and every nested array element close
+ *    (deep tier, enabling progressive table rows / nested container items).
+ *  Candidates are stratified and bounded to `repairAttemptsLimit`, then
+ *  returned longest-first, deduplicated by end. The scan stops at the first
+ *  unbalanced close — earlier balanced prefixes remain valid candidates.
  *
  * Exposed for tests (the `scannedChars` diagnostic); not exported from the
- * package entry. The parser calls this exactly once per parse.
+ * package entry. The parser calls this exactly once per stateless parse.
  */
 export declare function collectPartialCandidates(raw: string): {
     candidates: PartialCandidate[];
     scannedChars: number;
 };
+/**
+ * Per-fence monotonic incremental streaming scanner.
+ *
+ * Persists bracket-stack and stratified candidate state across streaming frames
+ * so each appended chunk scans only the newly arrived bytes (O(N) total across
+ * the whole stream instead of O(N²)). Frames with no new closing candidate and
+ * an unclosed root short-circuit without calling `JSON.parse`. Any non-monotonic
+ * rewrite automatically resets state and falls back to a full scan.
+ */
+export declare class StreamingPartialScanner {
+    private lastText;
+    private cursor;
+    private inString;
+    private escaped;
+    private stack;
+    private unbalanced;
+    private hasRootClose;
+    private shallowCandidates;
+    private deepCandidates;
+    private lastResolvedEnd;
+    private lastSpec;
+    private lastIsPartialPrefix;
+    private _totalScannedChars;
+    /** Optional opaque cached resolution stored by `resolveFence` so callers can
+     *  detect unchanged resolutions by reference equality. */
+    cachedResolution: unknown;
+    /** Cumulative characters scanned across monotonic calls (for diagnostics/tests). */
+    get totalScannedChars(): number;
+    /** Reset all incremental state (called on non-monotonic rewrites or clear). */
+    reset(): void;
+    /** Whether the root value is structurally closed based on scanned state. */
+    isRootClosed(): boolean;
+    /** Advance the incremental scan with the latest raw fence body and return
+     *  the parsed spec plus structural metadata. */
+    parse(raw: string): PartialParseMeta;
+}
+/**
+ * Parse a possibly incomplete genui spec body with structural metadata.
+ * Uses `scanner` incrementally when supplied, or performs a single stateless
+ * pass otherwise.
+ */
+export declare function parsePartialGenuiSpecWithMeta(raw: string, scanner?: StreamingPartialScanner): PartialParseMeta;
 /**
  * Parse a possibly incomplete genui spec body.
  * @param raw - the fence body as accumulated so far.

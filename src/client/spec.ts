@@ -26,15 +26,25 @@ export type GenuiWhenOp = typeof WHEN_OPS[number]
  * `submit` payload — a hidden field must never submit a stale value the reader
  * cannot see.
  */
-export interface GenuiWhen {
-  /** 要读取的字段 ID 或答案组名。 */
+export interface GenuiWhenAtom {
+  /** 要读取的字段 ID、答案组名或计算字段 ID。 */
   field: string
   op: GenuiWhenOp
   /** Comparison target: a scalar for eq/neq/gt/…, a list for in/not-in. */
   value?: string | number | boolean | (string | number)[]
 }
 
+export type GenuiWhen =
+  | GenuiWhenAtom
+  | { and: GenuiWhen[] }
+  | { or: GenuiWhen[] }
+  | { not: GenuiWhen }
+  | { all: GenuiWhen[] }
+  | { any: GenuiWhen[] }
+
 export interface GenuiLayoutHints {
+  /** Optional stable node identifier for in-place panel `patch` updates. */
+  id?: string
   span?: number
   /** Render this node only while the condition holds (see {@link GenuiWhen}). */
   when?: GenuiWhen
@@ -66,6 +76,7 @@ export type GenuiNode = (
   | GenuiCheckbox
   | GenuiLink
   | GenuiImage
+  | GenuiQrcode
   | GenuiImageGroup
   | GenuiCompare
   | GenuiChoices
@@ -150,6 +161,10 @@ export interface GenuiMap {
 export interface GenuiSpec {
   /** Short title shown as the card banner. */
   title?: string
+  /** Optional stable draft identity within a session: cards sharing the same
+   *  `stateId` in the same session carry over uncommitted field drafts and valid
+   *  selections across multi-turn edits. Absent = content-fingerprint isolation. */
+  stateId?: string
   /** Vertical gap between root items in px. */
   gap?: number
   /** Panel-only flag: `true` routes the fence to the session panel dock
@@ -164,6 +179,13 @@ export interface GenuiSpec {
    * Applies only when the fence body is fully complete, so a streaming
    * partial parse never double-merges. */
   append?: boolean
+  /** Panel PATCH flag (meaningful only with `panel: true`): update matching
+   * nodes in place by `id`, append unmatched items to the tail, remove nodes
+   * listed in `removeIds`, and upsert `computed` fields while preserving the
+   * panel's interaction state identity. */
+  patch?: boolean
+  /** Node IDs to remove from the existing panel when `patch: true`. */
+  removeIds?: string[]
   /** 根据输入字段及其他 Computed 字段计算的公式列表。 */
   computed?: GenuiComputed[]
   /** Fork: block-wide theme (accent, radius, density, font, surface, …). */
@@ -272,6 +294,8 @@ export interface GenuiXQuote {
 /** One post of an X thread. */
 export interface GenuiXPostItem {
   text: string
+  /** Optional form/editor field id in the same block whose live draft drives this post. */
+  fieldId?: string
   /** Up to four attached images (same URL rules as `image`). */
   images?: string[]
   quote?: GenuiXQuote
@@ -293,6 +317,8 @@ export interface GenuiLinkedInPost {
   type: 'linkedin-post'
   author: GenuiSocialAuthor
   text: string
+  /** Optional form/editor field id in the same block whose live draft drives this post. */
+  fieldId?: string
   images?: string[]
   device?: 'desktop' | 'mobile'
   timestamp?: string
@@ -373,6 +399,8 @@ export interface GenuiSegmentedControl {
   value?: string
   id?: string
   action?: string
+  /** 可选：将选项文本映射为有限数值，供 `computed` 公式读取。 */
+  numericValues?: Record<string, number>
 }
 
 /** 保存计算后复选框显示文案对应的运行时身份。 */
@@ -412,6 +440,29 @@ export interface GenuiImage {
   alt?: string
   /** Caption line below the image (source, reading, credit). */
   caption?: string
+}
+
+/** Scan trigger: the QR encodes a session-bound URL that sends `message` after confirmation. */
+export interface GenuiQrcodeScan {
+  /** Message delivered as a user message to the session that rendered the code. */
+  message: string
+  /** Default true; false allows repeated scans to deliver again until the token expires. */
+  once?: boolean
+}
+
+/** QR code drawn on the client from `content`, or from a minted scan link when `scan` is set. */
+export interface GenuiQrcode {
+  type: 'qrcode'
+  /** Text or URL to encode. With `scan`, the QR encodes the minted scan URL instead. */
+  content: string
+  /** Rendered edge length in CSS pixels (64–512). */
+  size?: number
+  /** Caption below the code. */
+  caption?: string
+  /** Accessible label; defaults to the caption or a generic QR label. */
+  alt?: string
+  /** Turns the code into a scan-triggered message to the owning session. */
+  scan?: GenuiQrcodeScan
 }
 
 /** A bounded, local image gallery; sources use the same policy as image. */
@@ -487,6 +538,8 @@ export interface GenuiChoices {
   answer?: number | string
   /** Per-question explanation shown after local grading. */
   explanation?: string
+  /** 可选：将选项标签映射为有限数值，供单选模式下 `computed` 公式读取。 */
+  numericValues?: Record<string, number>
 }
 
 /**
@@ -575,7 +628,7 @@ export interface GenuiStat {
 
 export interface GenuiProgress {
   type: 'progress'
-  value: number
+  value: number | GenuiComputedRef
   label?: string
   valueLabel?: string
   /** `bar` (default) draws a track; `ring` draws a circular gauge. */
@@ -740,6 +793,8 @@ export interface GenuiList {
 
 export interface GenuiTable {
   type: 'table'
+  /** Optional shared field id: clicking a data row toggles its selected value in `answers.fields`. */
+  id?: string
   columns: string[]
   rows: Array<Array<string | number | GenuiComputedRef | GenuiComputedCell>>
   /** Per-column cell type; missing = auto (numeric right-align, signed delta). */
@@ -756,13 +811,15 @@ export interface GenuiTable {
   filter?: string
   /** Restrict `filter` to one column index (default: every column). */
   filterColumn?: number
+  /** Column index whose cell text is written to `answers.fields[id]` on row click (default: 0). */
+  selectColumn?: number
   /** Field id of a select whose value is a column header: sorts by it locally. */
   sortField?: string
-  /** Lay a long-text table out like prose instead of a data grid: the table
-   *  tracks the container width and every cell wraps, so a column of full
-   *  sentences can wrap. Columns retain a readable minimum width, so narrow
-   *  containers may still scroll. Omit (or `false`) for the data-table voice:
-   *  nowrap cells and horizontal scroll on overflow (see #326). */
+  /** Wrap prose text columns by default (`wrap !== false`) so comparison tables
+   *  stay readable within the message column without pushing the conclusion off-screen.
+   *  Numeric, date, index, and badge cells stay nowrap; columns retain a readable
+   *  minimum width and fall back to horizontal scrolling with edge fade hints when
+   *  overflowing. Set `wrap: false` explicitly for dense numeric-only wide tables. */
   wrap?: boolean
 }
 
@@ -781,6 +838,8 @@ export interface GenuiChartDatum {
 
 export interface GenuiChart {
   type: 'chart'
+  /** Optional shared field id: clicking a category toggles its label in `answers.fields`. */
+  id?: string
   /** Chart shape: bars (default), line (trend), donut (share). */
   kind?: 'bars' | 'line' | 'donut'
   data: GenuiChartDatum[]
@@ -821,7 +880,7 @@ export interface GenuiPlotSeries {
   /** v2: adjustable parameters (e.g. {a: 2} in "a*sin(x)") — one slider each, live re-render. */
   params?: Array<{
     name: string
-    value: number
+    value: number | GenuiComputedRef
     min?: number
     max?: number
     step?: number
@@ -860,7 +919,7 @@ export interface GenuiStep {
 
 export interface GenuiSteps {
   type: 'steps'
-  /** Completed steps are rendered in the accent color, the rest muted. */
+  /** Zero-based current step; omit for neutral steps, or use steps.length when all are complete. */
   current?: number
   steps: GenuiStep[]
 }
@@ -920,6 +979,8 @@ export interface GenuiRadio {
   answer?: number | string
   /** v2.6: per-question explanation shown after local grading. */
   explanation?: string
+  /** 可选：将选项文本映射为有限数值，供 `computed` 公式读取。 */
+  numericValues?: Record<string, number>
 }
 
 /** 提交节点收集当前 block 的答案和字段值；纯 radio 范围可在本地判卷。 */
@@ -953,6 +1014,8 @@ export interface GenuiSwitch {
   checked?: boolean
   /** v2: when set, interaction sends this action back to the model. */
   action?: string
+  /** 可选字段 ID：参与共享状态、`computed`（1/0）与 `when` 条件联动。 */
+  id?: string
 }
 
 /**
@@ -998,6 +1061,9 @@ export interface GenuiAccordionItem {
 export interface GenuiAccordion {
   type: 'accordion'
   items: GenuiAccordionItem[]
+  /** Allow multiple items to be expanded simultaneously (defaults to true).
+   *  Set `multiple: false` for single-open accordion behavior. */
+  multiple?: boolean
 }
 
 export interface GenuiCopy {
@@ -1006,7 +1072,7 @@ export interface GenuiCopy {
   text: string
   /** Opt in to a separate toggle and plain-text preview; defaults to false. */
   expandable?: boolean
-  /** Collapsed preview lines (0–30); ignored unless expandable is true. */
+  /** Collapsed preview lines (0–30); defaults to 0 to avoid revealing text before expansion. */
   previewLines?: number
 }
 
@@ -1020,11 +1086,20 @@ export interface GenuiSvg {
   height?: number
 }
 
-/** A freeform, self-contained HTML fragment in its own browsing context. */
+/** A freeform, self-contained HTML fragment or file-backed HTML document in its own browsing context. */
 export interface GenuiVisual {
   type: 'visual'
-  html: string
+  /** Inline fragment (≤ GENUI_LIMITS.maxCode characters). */
+  html?: string
+  /** File name of a fragment in the plugin's visual directory (`.html`/`.htm`, flat). */
+  file?: string
+  /** Optional same-origin file URL (e.g. `/api/file?path=...`) for oversized visuals. */
+  src?: string
   title?: string
+  /** Optional stable id enabling bounded local state persistence (saveState / restoreState). */
+  id?: string
+  /** Actions the visual can request. Only explicit host confirmation sends one. */
+  actions?: string[]
 }
 
 /** Mermaid diagram: flowchart/sequence/class/gantt source rendered lazily. */
@@ -1310,6 +1385,8 @@ export type EChartPreset =
  * `echart` node appears in a spec. */
 export interface GenuiEChart {
   type: 'echart'
+  /** Optional shared field id: clicking a data item toggles its name in `answers.fields`. */
+  id?: string
   /** Optional title shown above the chart. */
   title?: string
   /** Chart height in pixels (default 300). */
@@ -1325,6 +1402,8 @@ export interface GenuiEChart {
   links?: Array<{ from: string; to: string; value?: number }>
   /** Explicit categorical palette (hex) for preset mode. */
   palette?: string[]
+  /** Field id of a sibling control: its value filters preset data locally. */
+  filter?: string
   /** Full ECharts option object. When present, `preset`/`data`/`series` are
    * ignored. This is a pass-through to `echarts.setOption`. */
   option?: Record<string, unknown>
@@ -1386,7 +1465,7 @@ export function isComponentRoot(value: unknown): boolean {
  */
 export function wrapSingleComponentRoot(value: unknown): GenuiSpec | null {
   if (typeof value !== 'object' || value === null) return null
-  const v = value as { type?: unknown; title?: unknown; panel?: unknown; append?: unknown }
+  const v = value as { type?: unknown; title?: unknown; panel?: unknown; append?: unknown; patch?: unknown }
   if (typeof v.type !== 'string' || v.type === '') return null
   const definition = GENUI_NATIVE_TYPES.has(v.type) ? COMPONENT_SCHEMAS[v.type] : undefined
   const title = typeof v.title === 'string' && definition !== undefined && !('title' in definition.fields)
@@ -1401,6 +1480,7 @@ export function wrapSingleComponentRoot(value: unknown): GenuiSpec | null {
     ...(title !== undefined ? { title } : {}),
     ...(v.panel === true ? { panel: true } : {}),
     ...(v.append === true ? { append: true } : {}),
+    ...(v.patch === true ? { patch: true } : {}),
   }
 }
 

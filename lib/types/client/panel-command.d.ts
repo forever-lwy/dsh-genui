@@ -17,17 +17,13 @@
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client';
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
+import { type GenuiActionResult } from './action-context.ts';
 import type { GenuiSpec } from './spec.ts';
 type PanelInputTriggerSource = InputTriggerSource & {
     matchClaim: (session: Parameters<InputTriggerSource['onPick']>[0]['session'], token: string, signal: AbortSignal) => Promise<ReturnType<typeof panelClaim> | undefined>;
 };
-/**
- * Default panel content published by `/panel`: the component overview.
- *
- * Built PER CALL so the panel opens in whatever language is active now,
- * rather than the one that happened to be active at module load.
- */
 export declare function defaultPanelSpec(): GenuiSpec;
+export type SendPanelInstruction = (sessionId: SessionId, instruction: string) => void | GenuiActionResult | Promise<GenuiActionResult>;
 /**
  * Build the command claim for one session (span CAS is handled by the input).
  * `sendInstruction` relays a /panel instruction to the model when the user
@@ -35,7 +31,7 @@ export declare function defaultPanelSpec(): GenuiSpec;
  * swallowed (the draft is cleared on submit) and the panel would never leave
  * its default content.
  */
-declare function panelClaim(sessionId: SessionId, sendInstruction: (sessionId: SessionId, instruction: string) => void): {
+declare function panelClaim(sessionId: SessionId, sendInstruction: SendPanelInstruction): {
     name: string;
     token: string;
     hint: string;
@@ -50,5 +46,5 @@ declare function panelClaim(sessionId: SessionId, sendInstruction: (sessionId: S
  * works without opening the menu (leading-token adjudication), and it also
  * catches `/panel clear` style args.
  */
-export declare function createPanelSlashSource(sendInstruction: (sessionId: SessionId, instruction: string) => void): PanelInputTriggerSource;
+export declare function createPanelSlashSource(sendInstruction: SendPanelInstruction): PanelInputTriggerSource;
 export {};
