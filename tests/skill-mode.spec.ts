@@ -60,7 +60,7 @@ describe('bundled skill mode', () => {
     const skill = await ctx.skills.get('genui', {})
     expect(skill?.path).toBe(resolve('SKILL.compact.md'))
     expect(skill?.resourceBase).toEqual({ kind: 'directory', path: resolve('.') })
-    expect(skill?.content).toBe(skillBody('SKILL.compact.md'))
+    expect(skill?.content).toBe(adaptSkillContent(skillBody('SKILL.compact.md'), DEFAULT_GENUI_CONFIG))
     expect(skill?.content.length).toBeLessThan(skillBody('reference/guide.md').length)
   })
 
@@ -86,9 +86,16 @@ describe('bundled skill mode', () => {
     write('compact')
     const compact = await ctx.skills.get('genui', {})
     expect(compact?.path).toBe(resolve('SKILL.compact.md'))
-    expect(compact?.content).toBe(skillBody('SKILL.compact.md'))
+    expect(compact?.content).toBe(adaptSkillContent(skillBody('SKILL.compact.md'), DEFAULT_GENUI_CONFIG))
     write('full')
     expect((await ctx.skills.get('genui', {}))?.path).toBe(resolve('SKILL.md'))
+  })
+
+  it.each(['compact', 'full'] as const)('respects disabled validation and drawings in the %s skill', async skillMode => {
+    const ctx = await setup({ skillMode, validation: 'skip', html: { enabled: false } })
+    const skill = await ctx.skills.get('genui', {})
+    expect(skill?.content).toContain('computed')
+    expect(skill?.content).not.toMatch(/validate_dsh_ui|dsh-html|genui:(if|end)|"type":"visual"/u)
   })
 
   it('caches bundled skill reads asynchronously per mode and coalesces concurrent cold reads', async () => {

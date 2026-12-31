@@ -1,5 +1,5 @@
-> **@forever-lwy/dsh-genui 0.23.1** requires **DSH >=0.4.0-rc.2**. Install via `github:forever-lwy/dsh-genui`.
-> 基于上游 0.23.0。保留 Markdown 优先、按需 `genui_docs`、主题、回答导出以及 `dsh-ui`、`dsh-html`、`svg` 原生围栏。普通代码块继续由宿主显示。
+> **@forever-lwy/dsh-genui 0.23.2** 适用于 **DSH >=0.4.0-rc.2**。安装来源为 `github:forever-lwy/dsh-genui`。
+> 基于上游 0.23.0。默认按内容主动图解，组件字段通过 `genui_docs` 按需读取。支持主题、回答导出和 `dsh-ui`、`dsh-html`、`svg` 原生围栏。普通代码块继续由宿主显示。
 > 本分支默认关闭统计与独立渲染工具，文件画面模式按需开启。以下上游功能说明以本分支设置为准。
 
 <div align="center">
@@ -339,7 +339,7 @@ CI 与发布任务通过 `scripts/prepare-published-host.mjs` 从 npm 安装精�
     renderUiTool: false   # 关闭额外注入的 render_ui 工具调用，仅保留正文 dsh-ui 围栏与 panel
     fenceFeedback: false  # 关闭模型生成失败时的同回合自动 steer 纠错
     fenceSection: full    # 可选 full（默认）、minimal、strict 或 false
-    skillMode: full       # 可选 full（默认）或 compact（常用组件速查，低频组件按需读取完整 SKILL.md）
+    skillMode: full       # full（默认，选型与示例）或 compact（常用组件字段速查）
     customPrompt: ''      # 可选的自定义提示词（最多 1200 字符），也可在设置页编辑
     promptMode: append    # append（默认）追加在内置段后；override 整段替换
     publicOrigin: ''      # 可选，qrcode 扫码链接使用的公网或局域网源地址（如 https://dsh.example.com）
@@ -357,22 +357,22 @@ CI 与发布任务通过 `scripts/prepare-published-host.mjs` 从 npm 安装精�
 
 | 档位 | 行为 |
 | --- | --- |
-| `full`（默认） | 提供语法和基本规则，主动用组件呈现共同维度的比较、数值趋势、流程依赖和用户交互，无需用户每次提醒。 |
+| `full`（默认） | 按段判断。即使没说“画图”，也会主动为报告中的趋势、方案对比、教程中的流程、事件复盘和参数试算选择图表或交互组件。 |
 | `minimal` | 只保留围栏示例和加载 GenUI Skill 的要求，使用倾向由用户指令决定。 |
 | `strict` | 流程、链路、架构、状态、对比取舍、方案、排查诊断、指标趋势等可图形化逻辑默认 MUST 出 `dsh-ui` 围栏，并给出内容类型 → 推荐组件映射；仅一句话事实、闲聊、用户明确要求纯文字等真正例外用纯文字，不设每条必须出卡或组件数量配额。 |
 | `false` | 不注册 `genui:fence` 提示段。 |
 
-`skillMode` 选择技能加载器读取的内置 `genui` 技能正文。`full`（默认）保留完整参考；`compact` 加载 [SKILL.compact.md](./SKILL.compact.md)，提供常用布局、数据展示、图表、表单和交互规则的速查；高级/低频组件、`Computed` 以及完整的 `visual`/`echart`/`mermaid` 约束会提示模型按需从技能的 `resourceBase` 读取完整 `SKILL.md`。精简版为 8,482 字符，完整版为 46,208 字符（均含 frontmatter）；用到速查中省略的细节时，模型需要额外读取一次完整说明。`skillMode` 不改变围栏能渲染的内容，不改变 `genui:fence`，也不会改写用户安装的 `genui` 技能。DSH 0.3+ 下切换后在下一次技能读取时生效，无需重启。
+`skillMode` 决定内置 `genui` 技能的正文。两个版本共用触发描述，遵守当前校验设置。默认的 [SKILL.md](./SKILL.md) 讲解选型与图文混排，示范趋势总结、分支流程和滑块试算。需要字段时通过 `genui_docs` 按需读取。[SKILL.compact.md](./SKILL.compact.md) 直接列出常用字段，高级用法可查随包分片。切换后下次读取内置技能时生效，不改写用户的同名技能。
 
 如果选择精简后仍读到完整版，请检查项目或个人技能目录中是否已有同名 `genui` 技能。它们优先于内置技能，包括 `scripts/install.sh` 同步到个人目录的副本。
 
 `customPrompt`（最多 1200 字符）默认（`promptMode: append`）追加在 `genui:fence` 段之后，设为 `override` 时整段替换该段；`fenceSection: false` 时自定义提示词不注入。GenUI 的 fence + reference 两段合计始终不超过 3400 字符预算：`append` 模式下超出的自定义文本会按剩余空间裁剪，设置页实时显示字数与当前档位余量并阻止超限保存。
 
-规则强度按 [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) 区分：合法 JSON、当前字段规范及用户明确的语言与呈现要求属于 MUST；`full` 对比较、趋势、流程依赖和交互使用合适 UI 属于 SHOULD，可因场景合理取舍；card 容器属于 MAY。`full` 不按要点条数或回答长度触发，没有组件数量配额；普通解释和短清单默认正文。档位调整提示倾向，不保证固定触发率。
+用户指定的输出格式和语言优先。正文写结论，图表展示关系或提供操作，同一信息不重复。单个事实、纯文字改写和普通清单用正文。没有按字数或要点数触发的配额，实际使用频率取决于模型和问题。
 
 正文内联内容用围栏，工具结果区域的独立 UI 用 `render_ui`，持续更新的会话面板用 `panel:true`。围栏和工具都支持交互状态保存，按呈现位置选择。`card` 是可选容器，不默认套卡片不等于不用 GenUI。
 
-长表格只在单元格中保留短语，把解释写进正文。可按独立主题拆成多份分别校验，相互引用的控件和提交按钮留在同一份内。`validate_dsh_ui` 的 `spec` 接受 JSON 文本或对象。若外层工具参数的 JSON 损坏，提供方可能在调用工具前就报 `MALFORMED_RESPONSE` 并中止回合。此时可缩小单次请求后重试。
+长表格只在单元格中保留短语，把解释写进正文。可按独立主题拆成多份分别校验，相互引用的控件和提交按钮留在同一份内。`validate_dsh_ui` 的 `spec` 传入 JSON 字符串。若外层工具参数的 JSON 损坏，提供方可能在调用工具前就报 `MALFORMED_RESPONSE` 并中止回合。此时可缩小单次请求后重试。
 
 Skill 是否可用按当前 Agent 的工具视图判断，支持预设提供的工具，不要求存在全局 `skill`。可见工具必须符合 Skill 加载接口，且 `genui` 允许模型调用。技能已包含当前字段时，不再注入组件参考，追加用户偏好也不会触发整份参考。
 

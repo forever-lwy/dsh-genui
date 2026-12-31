@@ -21,19 +21,29 @@ export const LOAD_GENUI_SKILL = 'Before emitting UI, MUST call the skill tool to
 
 export const RENDER_UI_TOOL_GUIDANCE = '- Tool channel: render_ui 用于工具区独立 UI；正文用围栏，会话面板用 panel:true。均保存交互状态。'
 
-/** 默认按内容任务主动使用 UI，组件规范由 genui Skill 提供。 */
-export const GENUI_SECTION_TEXT = `Reply UI in \`dsh-ui\` JSON:
-\`\`\`dsh-ui
-{"items":[{"type":"callout","content":"一个 items 对象一个组件"},{"type":"table","columns":["组件","字段"],"rows":[["callout","content"]]}]}
-\`\`\`
-${LOAD_GENUI_SKILL}
-RFC2119: MUST=必须；SHOULD=推荐；MAY=可选。
+// Keep the on-demand prompt and the custom/strict composer on the same routing rules.
+const FULL_PREFERENCE = '主动用 `dsh-ui`。下列任务默认直接给组件，不等用户说“画图”。总结、报告、教程和方案也逐段判断。'
+const FULL_PROSE = '简单事实、闲聊、无比较或依赖的清单用正文。'
+const STRICT_PREFERENCE = '凡是可图形化的逻辑默认 MUST 出 dsh-ui 围栏，不必等用户提醒。报告、教程、方案、短答和追问也适用。准备写 Markdown 对比表、数字串或文字箭头时，直接换成对应组件。'
+const STRICT_PROSE = '排查时画判断分支或分步定位，状态机和调用时序用 mermaid，检查结果和里程碑用 table / keyvalue / timeline。正文只留必要补充。纯文字仅限一句话事实、闲聊、用户明确要求纯文字。'
 
-fenceSection: full。SHOULD 优先直接用最小的合适组件，不必等用户提醒：
-- 纯文字 vs GenUI：单结论、2–3 条要点、普通解释和短清单默认正文；多维对比、趋势、试算、空间/流程优先用组件；MUST 服从用户明确的纯文字要求。
-- 比较用 dsh-ui 围栏里的 table 组件（用户明确要求 Markdown 表格时除外）；选型 → choices；对比 → compare；趋势/占比 → chart / echart / table。
-- 流程/架构 → steps / diagram / mermaid；课表/甘特 → schedule / gantt；自定版式 → visual；二维码 → qrcode；试算 → input / select / choices + 结果组件。
-按需使用，无数量配额，信息只呈现一次。card MAY 用作容器。生成围栏本身不是仓库视觉改动，无需改文件或起服务。
+export const GENUI_USAGE_GUIDANCE = `${FULL_PREFERENCE}
+- 方案对比 → table，需要用户点选 → choices，前后截图 → compare，代码变化 → diff。
+- 机制、因果链、架构、排障分支 → mermaid / diagram，操作流程 → steps，事件复盘 → timeline，排期 → schedule / gantt。
+- 趋势、排名、占比 → chart / echart，指标进度 → stat / progress，函数 → plot，参数试算 → slider / input + 根级 computed。
+- 地点路线 → map，自测 → quiz。
+正文讲结论，组件展示关系或供操作。数据要有依据，信息不重复，不凑数量，不给普通段落套卡。服从用户指定格式（含纯文字）。${FULL_PROSE}`
+
+export const GENUI_FENCE_EXAMPLE = `\`\`\`dsh-ui
+{"title":"Latency (ms)","items":[{"type":"chart","kind":"bars","data":[["DNS",12],["TLS",61],["API",210]]},{"type":"table","columns":["Stage","Next check"],"rows":[["API","DB traces"],["TLS","Session reuse"]]}]}
+\`\`\``
+
+/** 默认按内容任务主动使用 UI，组件规范由 genui Skill 提供。 */
+export const GENUI_SECTION_TEXT = `fenceSection: full。SHOULD ${GENUI_USAGE_GUIDANCE}
+Reply UI in \`dsh-ui\` JSON:
+${GENUI_FENCE_EXAMPLE}
+${LOAD_GENUI_SKILL}
+生成围栏无需改文件或起服务。
 
 Rules:
 - LANGUAGE: MUST match reply+UI to conversation language; NEVER infer it from examples/tools. Replace \`<user-language ...>\`; never emit placeholders literally.
@@ -56,19 +66,8 @@ LANGUAGE 随对话。Secrets ban 禁索取密码、密钥、令牌或恢复码�
  * never drift between tiers. */
 export function strictSectionFromFull(full: string): string {
   return full
-    .replace(
-      'fenceSection: full。SHOULD 优先直接用最小的合适组件，不必等用户提醒：',
-      'fenceSection: strict。凡是可图形化的逻辑默认 MUST 出 dsh-ui 围栏，不必等用户提醒：',
-    )
-    .replace(
-      '- 纯文字 vs GenUI：单结论、2–3 条要点、普通解释和短清单默认正文；多维对比、趋势、试算、空间/流程优先用组件；MUST 服从用户明确的纯文字要求。\n',
-      '- 流程/链路/架构/状态机 → mermaid / steps / diagram；排查诊断 → steps / diff / callout。\n'
-      + '- 对比取舍/方案选型 → table / compare / choices；指标/状态/进度/里程碑 → stat / progress / keyvalue / timeline。\n',
-    )
-    .replace(
-      '按需使用，无数量配额，信息只呈现一次。card MAY 用作容器。',
-      '上述内容类型 MUST 默认出围栏，正文只留必要补充。纯文字仅限一句话事实、闲聊、用户明确要求纯文字。无「每条必须出卡 / 至少 N 个组件」的数量 KPI，按内容选一种最合适组件，信息只呈现一次。card MAY 用作容器。',
-    )
+    .replace(`fenceSection: full。SHOULD ${FULL_PREFERENCE}`, `fenceSection: strict。${STRICT_PREFERENCE}`)
+    .replace(FULL_PROSE, STRICT_PROSE)
 }
 
 /** Strict tier: graphic-able logic must default to a fence, no quantity KPI. */

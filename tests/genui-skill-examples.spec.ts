@@ -10,11 +10,13 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { processGenuiSpec, isRenderableProcess } from '../src/client/guard.ts'
+import { evaluateComputed, resolveComputedSpec } from '../src/client/computed.ts'
 import { validateRenderableChartSemantics } from '../src/plugin/chart-contract.ts'
 import { isGenuiFenceLanguage } from '../src/shared/fence-language.ts'
 import { extractDshUiFences } from '../src/plugin/fence-feedback.ts'
 
-const skill = ['SKILL.md', 'reference/guide.md'].map(path => readFileSync(join(process.cwd(), path), 'utf8')).join('\n')
+const mainSkill = readFileSync(join(process.cwd(), 'SKILL.md'), 'utf8')
+const skill = mainSkill + '\n' + readFileSync(join(process.cwd(), 'reference/guide.md'), 'utf8')
 
 interface SkillFence {
   info: string
@@ -52,6 +54,17 @@ const renders = (raw: string): boolean => {
 }
 
 describe('SKILL.md examples', () => {
+  it('teaches a trend, a branching explanation and a working what-if control in the skill itself', () => {
+    const specs = extractDshUiFences(mainSkill).map(f => processGenuiSpec(JSON.parse(f.raw)).spec!)
+    const types = specs.flatMap(spec => spec.items.map(node => node.type))
+    expect(types).toEqual(expect.arrayContaining(['chart', 'mermaid', 'slider']))
+    const calculator = specs.find(spec => spec.items.some(node => node.type === 'slider'))!
+    for (const people of ['5', '12', '20']) {
+      const result = resolveComputedSpec(calculator, evaluateComputed(calculator, { people }))
+      expect(result.items.find(node => node.type === 'stat')).toMatchObject({ value: String(Number(people) * 30) })
+    }
+  })
+
   it('unifies all positive fences to dsh-ui with zero json dsh-ui headers', () => {
     expect(skill).not.toMatch(/```json\s+dsh-ui/)
     expect(isGenuiFenceLanguage('dsh-ui')).toBe(true)

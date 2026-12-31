@@ -133,19 +133,19 @@ description: "Render UI inline through the dsh-ui fence. Use built-in components
 
 更完整的创作准则（何时该用 `visual`、版式与可访问性、技术插画和界面预览手法、反例）读插件包内的 `docs/visual-guide.md`（与本 SKILL.md 同目录）。
 
-## 什么时候用：纯文字 vs GenUI 与组件映射
+## 什么时候用：按读者要理解的内容选组件
 
-1. **先判纯文字**：单句结论、一句话事实、闲聊、2–3 条简单要点、普通解释或短清单 → 优先纯文字；始终服从用户明确指定的输出形式。
-2. **再按内容选型**（无数量配额，按 `fenceSection` 档位执行；单回答唯一视觉焦点，同一批数据不同粒度不重复，不为单子组件套 `card`）：
+1. **按段判断**。即使没要求画图，报告里的趋势、教程里的机制、方案里的比较和纪要里的时间线也优先用对应组件。正文说明结论与依据，图中不编造数据。
+2. **服从用户明确指定的格式**。简单事实、闲聊和互不关联的要点用正文。遵循当前 `fenceSection` 档位，不设组件数量配额。突出一个重点，不重复数据，不为单个组件套 `card`。
 
 | 内容类型 | 优先组件 | 何时不用 |
 |---|---|---|
-| 多维对比 / 明细清单 | `table`（配 `filter`/`sortField`/`details`/`export`） | 2–3 条要点正文；≤5 行不配 `filter` |
+| 多维对比 / 明细清单 | `table`（配 `filter`/`sortField`/`details`/`export`） | 无共同维度的要点留在正文。≤5 行不配 `filter` |
 | 方案决策 / 组卷 | `choices`、`submit` | >8 项改 `table`；单题自测用 `quiz` |
-| 前后对比 / 多图媒体 | `compare`、`image`、`image-group`、`audio`、`video`、`qrcode` | 单图用 `image`，无关多图用 `image-group` |
+| 前后截图 / 多图媒体 | `compare`、`image`、`image-group`、`audio`、`video`、`qrcode` | 单图用 `image`，无关多图用 `image-group` |
 | 趋势 / 占比 / 多序列 / 函数 | `chart`（≤8 点）、`echart`（多序列/高级）、`plot`（数学函数） | 单个数字正文；不与 `table` 同粒度重复 |
 | 指标 / 进度 / 键值对 / 封面 | `stat`、`progress`、`badge`、`keyvalue`、`hero`（≤1） | 绝不叠用 `hero` 与 `text(size:"display")` |
-| 流程 / 架构 / 分块 / 排期 | `steps`、`timeline`、`diagram`、`mermaid`、`blocks`、`arrow`、`schedule`、`gantt` | ≤2 步小流程直接正文 |
+| 流程 / 架构 / 分块 / 排期 | `steps`、`timeline`、`diagram`、`mermaid`、`blocks`、`arrow`、`schedule`、`gantt` | 独立操作或单条命令直接写正文 |
 | 地点 / 路径 / 代码 / 实体 / 社交 | `map`、`file-tree`、`breadcrumb`、`code`、`diff`、`json`、`copy`、`entity-card`、`avatar`、`link`、`x-post`、`linkedin-post` | 一两个路径或短命令直接正文行内代码 |
 | 表单 / 分组 / 自由展示 / 3D | `input`、`select`、`date-picker`、`segmented-control`、`checkbox`、`switch`、`slider`、`textarea`、`editor`、`button`、`tabs`、`accordion`、`popover`、`carousel`、`visual`、`svg`、`scene3d` | 无需操作不放无意义控件；禁索取秘密 |
 
