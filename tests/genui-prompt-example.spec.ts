@@ -7,6 +7,8 @@
 // the components the section warns about (one component per items entry, and
 // table's column/row field names).
 import { describe, expect, it } from 'vitest'
+import { isRenderableProcess, processGenuiSpec } from '../src/client/guard.ts'
+import { validateRenderableChartSemantics } from '../src/plugin/chart-contract.ts'
 import { GENUI_SECTION_TEXT } from '../src/plugin/index.ts'
 
 const FENCE_OPEN = /^\u0060{3}dsh-ui$/
@@ -29,10 +31,13 @@ describe('system-prompt fence example', () => {
     expect(body).not.toMatch(/<[^>]+>|\.\.\./)
   })
 
-  it('shows more than one component and the field names the section warns about', () => {
-    const spec = JSON.parse(exampleBody(GENUI_SECTION_TEXT)) as { items: Array<{ type: string }> }
-    expect(spec.items.length).toBeGreaterThan(1)
-    expect(spec.items.map(node => node.type)).toContain('table')
+  it('pairs a working chart with a complementary table even when tool validation is off', () => {
+    const spec = JSON.parse(exampleBody(GENUI_SECTION_TEXT))
+    expect(validateRenderableChartSemantics(spec)).toEqual([])
+    const processed = processGenuiSpec(spec)
+    expect(processed.errors).toEqual([])
+    expect(isRenderableProcess(processed)).toBe(true)
+    expect(processed.spec?.items.map(node => node.type)).toEqual(['chart', 'table'])
   })
 
   it('stays inside the per-request character budget', () => {

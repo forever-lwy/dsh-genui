@@ -1,5 +1,5 @@
-> **@forever-lwy/dsh-genui 0.23.1** requires **DSH >=0.4.0-rc.2**. Install via `github:forever-lwy/dsh-genui`.
-> 基于上游 0.23.0。保留 Markdown 优先、按需 `genui_docs`、主题、回答导出以及 `dsh-ui`、`dsh-html`、`svg` 原生围栏。普通代码块继续由宿主显示。
+> **@forever-lwy/dsh-genui 0.23.2** requires **DSH >=0.4.0-rc.2**. Install via `github:forever-lwy/dsh-genui`.
+> Based on upstream 0.23.0. The default prompt proactively uses visuals and looks up component fields through `genui_docs` on demand. This fork supports themes, answer export and native `dsh-ui`, `dsh-html` and `svg` fences. The host handles ordinary code blocks.
 > This fork defaults to inline visuals, with usage reporting and the separate render_ui tool off. The upstream guide below describes additional options.
 
 <div align="center">
@@ -337,7 +337,7 @@ To customize plugin behaviors, add configurations under `cordis.patch.yml` in yo
     renderUiTool: false   # Disable registering the render_ui tool card (fences and panel remain active)
     fenceFeedback: false  # Disable automatic same-turn steer correction on malformed fences
     fenceSection: full    # full (default), minimal, strict, or false
-    skillMode: full       # full (default) or compact (common-component quick reference; read the full SKILL.md on demand)
+    skillMode: full       # full (default, guidance and examples) or compact (common fields)
     customPrompt: ''      # Optional extra prompt text (max 1200 chars), editable in the settings page
     promptMode: append    # append (default) adds customPrompt after the built-in section; override replaces it
     baseUrl: ''           # Optional prefix for this plugin's own root-relative URLs (assets and /api/genui/*)
@@ -353,22 +353,22 @@ On DSH 0.3+ the same fields are editable from **Settings → GenUI** (host `sett
 
 | Mode | Behavior |
 | --- | --- |
-| `full` (default) | Provides syntax and essential rules, and proactively uses components for comparisons along shared dimensions, numerical trends, process dependencies, and user interaction, without waiting for a reminder. |
+| `full` (default) | Looks for opportunities to show trends in reports, compare options, explain workflows, trace events and explore parameters, even when the user has not asked for a visual. |
 | `minimal` | Keeps only the fence example and the requirement to load the GenUI skill; user instructions determine usage preference. |
 | `strict` | Logic that can be shown graphically (flows, chains, architecture, state, comparisons/trade-offs, plans, troubleshooting, metric trends) MUST default to a `dsh-ui` fence, with a content-type → component map. Prose is reserved for true exceptions (one-line facts, small talk, explicit prose requests). No per-answer card or component quota. |
 | `false` | Omits the `genui:fence` section. |
 
-`skillMode` chooses the bundled `genui` skill body loaded through the skill loader. `full` (default) keeps the complete reference. `compact` loads [SKILL.compact.md](./SKILL.compact.md), a quick reference for common layouts, data displays, charts, forms and interaction rules; advanced/low-frequency components, `Computed`, and the full `visual`/`echart`/`mermaid` constraints direct the model to read the complete `SKILL.md` from the skill's `resourceBase` when needed. The compact file is 8,482 characters versus 46,208 for the full reference (both include frontmatter); the trade-off is one extra file read when a response needs the omitted details. `skillMode` does not change what fences can render, does not alter `genui:fence`, and does not rewrite a user-installed `genui` skill. Both values apply on the next skill read without restarting DSH 0.3+.
+`skillMode` selects the bundled `genui` skill. Both variants share a catalog description and respect the validation setting. The default [SKILL.md](./SKILL.md) covers component selection with examples of a trend, a branching workflow and a calculator. Field details are available through `genui_docs` on demand. [SKILL.compact.md](./SKILL.compact.md) includes common fields and points to separate files for advanced features. Changes apply on the next bundled skill read and leave user-installed skills untouched.
 
 If Compact still loads the full guide, check your project and personal skill directories. A `genui` skill in either location takes precedence over the bundled one, including copies created by `scripts/install.sh`.
 
 `customPrompt` (max 1200 characters) appends to the `genui:fence` section by default (`promptMode: append`) or replaces it (`promptMode: override`). When `fenceSection: false` the custom prompt is not injected. The combined GenUI fence + reference sections always stay within the 3400-character budget: text that would overflow in `append` mode is clipped to the remaining room, and the settings page shows a live counter plus the remaining capacity, blocking saves that exceed either limit.
 
-Requirement words follow [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119): valid JSON, current fields, and explicit user language and presentation requirements are MUST rules. In `full`, using appropriate UI for comparisons, trends, dependencies, and interaction is SHOULD guidance; card wrappers are MAY. `full` sets no list-length trigger or component quota. Ordinary explanations and short lists default to prose. Modes guide behavior rather than guaranteeing a fixed usage rate.
+Explicit language and format requests take precedence. Prose explains the conclusion. A visual shows relationships or lets the reader explore them. Simple facts, rewrites and ordinary lists stay in prose. There is no quota based on answer length or item count. Actual usage depends on the model and the question.
 
 Use fences for inline reply content, `render_ui` for a standalone UI in the tool result, and `panel:true` for the session panel that updates in place. Both fences and tools preserve interaction state; choose by placement. `card` is an optional container: avoiding unnecessary card wrappers does not mean avoiding GenUI.
 
-For long comparisons, keep cells short and put explanations in the reply. Split independent topics into separate specs and validate each one. Keep linked controls and their submit button together. `validate_dsh_ui` accepts JSON text or an object in `spec`. If the provider rejects the outer arguments as `MALFORMED_RESPONSE`, the tool never runs and the turn may stop. Retry with a smaller spec.
+For long comparisons, keep cells short and put explanations in the reply. Split independent topics into separate specs and validate each one. Keep linked controls and their submit button together. Pass a JSON string in `spec` to `validate_dsh_ui`. If the provider rejects the outer arguments as `MALFORMED_RESPONSE`, the tool never runs and the turn may stop. Retry with a smaller spec.
 
 Skill availability is resolved in the current agent's tool view, including preset-owned loaders. The visible tool must expose the Skill loader contract, and `genui` must allow model invocation. When the skill already includes current fields, no component reference is injected, even if the user has appended preferences.
 

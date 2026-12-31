@@ -1,169 +1,91 @@
 ---
 name: genui
-description: "Use dsh-ui or dsh-html for interaction, data graphics, diagrams, image comparisons, or explicitly requested visuals. Reports, notes and explanations stay Markdown however long. Preserve conversation language."
+description: "Use dsh-ui proactively for comparisons, trends, workflows, architecture, timelines, what-if calculations and choices. Visualize relevant parts of reports, plans and explanations even without a request for a chart. Preserve conversation language."
 ---
 
-# GenUI — 生成式 UI 输出规范
+# GenUI 让图形和交互直接出现在回答中
 
-**Language:** Match the user's requested language (otherwise the language of their message) in both surrounding prose and all user-visible UI text: titles, labels, content, options, and explanations. Chinese examples below illustrate the schema only; do not switch the conversation to Chinese after loading this skill. Keep JSON keys, component types, IDs, and actions unchanged. An English request gets English prose and UI text; a Chinese request gets Chinese prose and UI text. `<user-language ...>` tokens are meta-placeholders only. Replace every one with actual content in the conversation language; never emit these placeholders literally.
+**先找读者需要看清的关系或想亲手试的变量。** 用户不必说“画图”“做成 UI”或点名插件。报告、总结、纪要、教程和方案里，哪怕只有一段需要比较、追踪或试算，也直接在那一段给 `dsh-ui`。正文点出结论和理由，组件展示证据、关系或可操作的部分。无需先询问是否要图。
 
-你可以**在回答正文中间**输出可交互 UI 组件：写一个 `dsh-ui` 围栏（fenced block with language tag `dsh-ui`），内含 JSON 规格，渲染器会把这一整块画成真实组件，文字照常穿插在前后。组件随正文展示。需要独立工具卡片时才使用已启用的工具通道。
+**Language** — Follow the user's requested language or the conversation language in prose and all visible UI text. Translate the examples' labels, titles and options. Keep JSON keys, types, IDs and actions unchanged. Replace any `<user-language ...>` tokens with real content and never emit these placeholders literally.
 
-<!-- genui-example:fragment -->
-```dsh-ui
-{"title":"<user-language text>","gap":14,"items":[{"type":"text","content":"<user-language text>"}]}
-```
+## 从问题选组件
 
-## 围栏书写铁律（先读这一节）
-
-围栏开头那一行的语言标记**统一写 `dsh-ui`**，不要添加标点、引号或注释。渲染器会容错大小写、首尾空格和部分尾部标点；其他语言标记不会作为 GenUI 接管，用户会看到普通代码块。
-
-| 写法 | 结果 |
-| --- | --- |
-| ` ```dsh-ui ` | ✅ 渲染 |
-| ` ```dsh-ui> ` | ✅ 容错渲染；生成时仍应去掉 `>` |
-| ` ```dsh-ui ` 带行尾空格 | ✅ 渲染（自动 trim） |
-| ` ``` DSH-UI ` | ✅ 渲染（忽略大小写） |
-| ` ```dshui ` / ` ```ds-ui ` | ❌ 不是合法标记 |
-
-此前同一模型曾在同一会话里写出 **182** 个 ` ```dsh-ui> ` 围栏并导致静默失效；现在已对这类尾部标点统一容错。写围栏时**只写 `dsh-ui` 这六个字符**，不要加任何标点、引号、注释；收尾必须是单独一行的 ` ``` `。
-
-围栏位置：只写在**回答正文**里。写进 reasoning / 思考块不会渲染，用户看不到。
-
-## 组件词汇（只允许这些 type）
-
-通过 `genui_docs` 读取单项定义。需要批量核对完整字段、限制和范例时可查随包的 [组件参考手册](reference/guide.md)。本分支默认优先 Markdown，使用工具前确认当前会话已提供该工具。
-
-布局：`text` `row` `col` `grid` `card` `carousel` `divider` `spacer` `arrow` `hero`
-展示：`stat` `badge` `progress` `list` `table` `keyvalue` `avatar` `image` `image-group` `compare` `audio` `video` `timeline` `schedule` `gantt` `file-tree` `breadcrumb` `diff` `json` `code` `callout` `steps` `icon` `blocks`
-图表：`chart`（bars/line/donut，可多序列）`plot`（数学函数图）`echart`（ECharts 全功能图表）
-社交帖预览：`x-post`、`linkedin-post`。
-交互：`button` `input` `select` `checkbox` `radio` `switch` `slider` `textarea` `editor` `date-picker` `segmented-control` `tabs` `accordion` `copy` `link` `submit` `popover`
-<!-- genui:if html=on -->
-自定义画面：`visual`（本地 HTML/SVG 片段）。
-<!-- genui:end -->
-高级：`svg` `mermaid` `diagram` `scene3d` `quiz` `entity-card`
-
-**细节按需读取**：上面只是名单。决定要用哪些组件后，调用 `genui_docs`，`items` 填这些组件名（以及需要的主题），读到的才是字段、变体、上限和示例；同一会话里读过的不必重读，没用到的组件不要读。主题：
-- `layouts`：多块回答的范例与版式参考（要拼两个以上主组件时读）
-- `theme`：根级 `theme` 与节点 `style`（用户要特定风格时读）
-<!-- genui:if html=on -->
-- `html`：```dsh-html 自定义画面（内置组件画不出时读）
-<!-- genui:end -->
-- `interaction`：本地优先、action 回传、状态保存、卷子模式（有交互控件时读）
-- `when`：条件显隐 / 条件禁用
-- `computed`：输入驱动的计算字段
-- `rich-text`：文字字段里的加粗、链接、换行和公式
-- `local-files`：本机截图进回答的写法
-- `icon-names`：全部图标名
-
-## 什么时候用：内容类型 → 组件映射
-
-**默认写 Markdown。** 以文字为主的回答——会议纪要、总结、周报、报告、说明、教程、邮件、方案、清单、问答——再长也用 Markdown 的标题、列表、加粗、引用和表格写，不出 `dsh-ui`。"内容很长""要点很多""想显得精致"都不是用组件的理由：一条 2000 字的纪要用 Markdown 读起来最顺，套成卡片网格反而更难扫读、更难复制。
-
-只有下面几种情况，组件才比 Markdown 更好：
-
-1. **读者要操作**：作答与判卷（`quiz`、`choices`）、填写与提交（表单控件 + `submit`）、在方案间做决定（`choices` 带代价）、在大量数据里筛选（`input` + `filter`）。
-2. **数值要看形状**：趋势、占比、分布、对比的数值序列（`chart` / `echart` / `plot`）；只有两三个数字时正文写就行。
-3. **结构或流程画成图明显更清楚**：架构、拓扑、数据流、状态机、时序（`diagram` / `mermaid`）。
-4. **图片要对照**：改动前后、方案 A/B（`compare`）。
-5. **用户明确要视觉化**：仪表盘、卡片、海报、页面、"做成好看的样子"。
-
-**判断只有一句：删掉这个组件，读者会不会更费劲。** 会 → 留着；不会 → 它是装饰，写正文。
-
-**没有配额，也没有硬触发。** 不存在"≥3 条要点就必须出 `list`"、"回答超过 10 行至少一个围栏"、"一条回答 3–8 个组件"这类规则——它们只会让每条回答长成同一个形状。下面的表是**可选词汇表**，回答"已经决定要用组件时，这类内容适合用什么"，不是"出现这种内容就要用"。用户明确要纯文字时以用户为准。
-
-| 你要呈现的内容 | 用这些组件 |
+| 读者想弄清什么 | 优先怎么呈现 |
 |---|---|
-| 数据对比 / 趋势 / 占比 | `chart`（bars/line/donut）、`echart`（ECharts 全功能）、`table` |
-| 关键指标看板（用户要仪表盘时） | `stat`、`progress`、`badge` |
-| 数据多、需要读者自己找 | `input`（id）+ `table`/`chart`/`list` 的 `filter` 绑定 |
-| 流程 / 阶段（有分支、要看图时） | `steps`、`timeline`、`mermaid`（flowchart/sequence/gantt） |
-| 架构 / 系统拓扑 / 数据流 / 品牌图 | `diagram`（编辑级，27 种类型；自动布局需求才用 `mermaid`） |
-| 目录 / 文件结构 / 层级关系 | `file-tree`、`mermaid`、`accordion` |
-| 状态一览 / 检查结果（多项、要扫读） | `badge` + `table` + `progress` 组合 |
-| 代码改动对比 | `diff` |
-| 图片 / 截图 / 图表预览 | `image`、`compare` |
-| 语音 / 音乐 / AI 视频 / 演示录像 | `audio`、`video` |
-| 两个方案 / 选项要读者选 | `choices`、`table`、`tabs` |
-| 教学 / 自测 / 判断题 | `quiz` |
-| 数学函数 / 曲线关系 | `plot`（可带参数滑块、动画） |
-| 需要用户操作 / 筛选 / 反馈 | `button`、`input`、`select`、`checkbox`、`radio`、`switch`、`tabs` |
-| 3D 物体 / 空间布局 | `scene3d` |
+| “这两种方案怎么选？”“差别在哪？” | 先给建议。按共同维度用 `table` 对照取舍，只有确实需要读者选定下一步时才用 `choices`。 |
+| “这周表现怎么样？”“时间花在哪了？” | 趋势用 `chart` 的 `line`，排行或差距用 `bars`，整体中的占比用 `donut`。分布、热力图、复杂多序列用 `echart`。 |
+| “为什么会这样？”“请求经过哪些服务？”“卡在哪一层？” | 把因果链、分支、时序、架构画成 `mermaid` 或 `diagram`。有空间位置、形状或几何关系时用 `svg`、`scene3d`。 |
+| “怎么做？”“故障是怎么演变的？” | 有先后依赖的操作用 `steps`，有时间点的复盘用 `timeline`，按条件排查用分支图。具体命令放在正文，方便复制。 |
+| “接下来怎么排？”“哪几项可以并行？” | 日内时段用 `schedule`，跨日任务或里程碑用 `gantt`，完成情况用 `progress` 或 `stat`。 |
+| “参数翻倍会怎样？”“换个数量怎么算？” | 数学函数用带参数的 `plot`。实际试算用 `slider` 或 `input` 加根级 `computed`，结果随输入在本地变化。 |
+| “哪些符合条件？”“让我练一下” | 大量明细用 `input` 绑定 `table.filter`。独立自测用 `quiz`，组卷用分组 `choices` 加 `submit`。 |
+| “改了哪里？”“文件怎么组织？” | 同一界面前后截图用 `compare`，代码变更用 `diff`，目录层级用 `file-tree`。没有截图就说明改动，不虚构图片。 |
+| “这些地点怎么走？” | 有可靠坐标时用 `map` 标出地点和路线。 |
 <!-- genui:if html=on -->
-| 内置组件画不出的视觉：海报、插画、动画、特殊排版、小游戏 | ```dsh-html 自定义画面（读 `genui_docs` 的 `html`） |
+| 需要特殊画面、动画或模拟器 | 内置组件表达不了时用 `visual` 或 `dsh-html`，遵守当前沙箱设置。 |
 <!-- genui:end -->
 
-普通要点、单条提醒、一段说明、纯代码片段：写 Markdown（列表、加粗、引用、代码块），不要换成 `list` / `callout` / `code` 组件。
+写出 Markdown 对比表、一串逐期数字、多行箭头或反复列举“如果……就……”之前，先按上表选组件。追问换了数据、参数或比较对象时，直接给更新后的结果。追问只要一句解释时直接回答。
 
-多项风险需要统一底色时，复用 `card` 包含 `list`；普通要点直接用 `list`。卡片的严重风险色是 `danger`，提示框对应的是 `error`。
+- **尊重指定格式。** 明确要求纯文字、Markdown 表格、仅代码、原样转写或特定数据格式时照办。润色邮件、翻译、闲聊、单个事实、互不关联的短清单用正文。
+- **不设数量配额。** 一个组件能讲清就单独用。篇幅长、要点多都不单独触发 UI。不要把普通段落搬进 `text`、`card` 或 `callout`。
+- **数据有依据。** 数值、日期、坐标和相互关系来自题目、可靠资料或可说明的计算。写清单位、口径和假设。缺数字时可做定性对照或流程图，别编分数、比例或时间线。
+
+## 图文混排示例
+
+以下数据仅用于演示。围栏放在回答正文里要出现图的位置，结束后可以继续写正文。开头单独一行写小写 `dsh-ui` 围栏标记，不加 `json`、引号或标点。收尾三个反引号独占一行。不要嵌套围栏，也不要把组件放在思考块里。
+
+### 总结里有趋势
+
+用户说“帮我总结四周的工单情况，新增分别是 12、18、31、16 件”。先点出第三周见顶，第四周已接近前两周水平。用图承载具体序列，正文不逐个复述。
 
 ```dsh-ui
-{"items":[{"type":"card","tone":"warning","title":"<user-language risk summary>","items":[{"type":"list","items":[{"title":"<user-language item title>","desc":"<user-language description>"},{"title":"<user-language item title>","desc":"<user-language description>"},{"title":"<user-language item title>","desc":"<user-language description>"}]}]}]}
+{"title":"每周新增工单（件）","items":[{"type":"chart","kind":"line","data":[["W1",12],["W2",18],["W3",31],["W4",16]]}]}
 ```
 
-**别用的情况**：一句话能说清的事、纯闲聊、用户明确说不要 UI、以及"为了炫技硬塞"——组件服务内容，不是内容服务组件。
+### 解释里有分支
 
-## 回答级版式：默认无卡，焦点唯一
+用户问“缓存怎么减少数据库查询？”说明命中时直接返回，只有未命中才查库并回填。用图让读者跟着两条路径走。
 
-**规则来自设计规范，不是口味**（`design` skill 的 `references/design-reference.md`）：
-「通用圆角矩形卡片当默认容器 = 模板思维，默认无卡；只有内容类型确实需要时才加卡片处理」，
-「如果替换内容不需要改布局，那就是模板，重做」。
+```dsh-ui
+{"items":[{"type":"mermaid","code":"flowchart TD\nA[收到请求] --> B{缓存命中？}\nB -->|是| C[返回结果]\nB -->|否| D[查询数据库]\nD --> E[写入缓存]\nE --> C"}]}
+```
 
-### 三条判据（不设组件数量上限）
+### 试算里有变量
 
-1. **必要性**：这个组件承载的信息，用文字表达会明显更差吗？数字对比、趋势、空间关系、代码/数据原文才算过关，否则删掉。
-2. **焦点唯一**：一条回答只有一个视觉焦点（最大那张图或那组数字）；其余组件的视觉权重必须明显更低，靠尺寸/位置/色彩强度拉开，**不是靠数组件个数**。
-3. **不重复**：同一批数据不做两种表达（表格与图表二选一）。
+用户问“每人每月 30 元，团队从 5 人扩到 20 人，月费怎么变？”让读者拖动人数，查看任意规模的月费。只有问“5 人多少钱”时，直接回答 150 元即可。
 
-### 卡片（`card`）只在有明确用途时用
+```dsh-ui
+{"computed":[{"id":"cost","expr":"people*30"}],"items":[{"type":"slider","id":"people","label":"人数","min":5,"max":20,"step":1,"value":5},{"type":"stat","label":"月费（元）","value":"{{cost}}"}]}
+```
 
-- 需要**并排**的 `grid` 子项（没有边界就分不清内容归属）；
-- 承载**数据对象**：表格、图、keyvalue、指标组；
-- 同组风险需要**统一语义底色**：`card.tone` 包含 `list`，保留逐项标题与说明。
+## 字段和交互
 
-普通单段文字、普通列表、已经自带边界的表格/图表，**不要包卡**。用 `h3` 标题 + 正文 + 间距代替。
-
-### 层级靠字，不靠框
-
-- 卡片标题 16px / 字重 650 / 句首大小写（**不是** 12.5px 全大写小标签）；
-- 12.5px 全大写只用于 eyebrow（如 hero 上方那一行）；
-- 大字号带负字距（≥32px 约 -0.022em，20–28px 约 -0.012em），数字列 `tabular-nums`；
-- CJK 正文行高 1.7，长段落行宽 ≤68ch；
-- 表面对比遵循规范：浅色相邻表面明度差 ≥4%，或阴影 ≥ `0 1px 3px rgba(0,0,0,0.10)`；深色靠半透明白叠加（卡片约 4%，抬升面 8%），投影在深色几乎无效。
-
-### 不要
-
-- 装饰性编号（①②③）：该分点用 `list`，该分节用标题；
-- 同一套骨架每条回答复用（标题栏 → 卡片网格 → 表格 → callout）；
-- 为了"显得丰富"堆组件：读者找不到重点就是失败。
-
-### 怎么验证没模板化
-
-`node scripts/genui-usage-audit.mjs` 输出「版式多样性」：不同版式签名数、最常见签名占比、归一化熵（越接近 1 越多样）、每回答 card 数分布。熵明显下降或 card 数不降反升，就说明规则没生效。
-
-## 使用规则
-
-1. **围栏放哪，组件就出现在哪** —— 文字在前后自然流动，不要改用工具渲染、不要解释"这是一个围栏"。**围栏一闭合就立即渲染**（不等整条回答结束），所以可以边写文字边出组件
-1.5. **先读后写**：选定组件后用 `genui_docs` 读它们的字段（本会话读过的跳过），再写围栏；凭记忆猜字段是坏围栏的头号来源
-2. **组合优先**：复杂界面用 `grid`+`card`+`stat`+`table` 拼，不要追求单一巨型组件
-3. **JSON 必须严格合法，发出前完成 4 步自检**：插件**只**修标点级小错（字符串内半角引号、尾随逗号）；**缺括号/错括号等结构错误一律不修**，直接红横幅退化成代码块——写错就重发，别指望兜底。**最容易犯的错：字符串值里用了半角引号 `"`**——中文引语一律写 `“”` 或 `「」`。发出围栏前自检 4 条：① 括号配对：`{` 与 `}`、`[` 与 `]` 数量相等，**收尾序列逐个核对**（长表格最易在最后几行错位：把 `]]}]}` 写成 `]}]}]}`）② 无尾随逗号 ③ 值内引号用中文引号 ④ 最后一个字符必须是 `}`（**`}` 之后不要再写任何字符**——实测常见错误是习惯性追加 `</p>` 或一句解释，整条围栏就解析不了）。不要在 JSON 字符串里放 markdown；超长表格/列表拆成多个组件分开发，宁短勿长
-3.5. **字段名逐个核对**：未知组件类型（包括 `Card` / `Text` 等大小写误写）以及缺失必填字段会被校验工具拒绝。正文可保留其余有效组件；无法修复时展示源码和诊断，不会假报渲染成功。`tabs[].items` 必须提供（允许显式空数组），`content` 可作为别名；`card.body` / `card.content` 会归一化为 `items` 并提示。高频误写：`callout` 正文是 `content`（不是 text/body）；`table` 要 `columns` + `rows`（只给二维 rows 时首行会当表头）；`keyvalue` 要 `pairs:[{key,value}]`；`diff` 是 `diffs`；图片/音视频是 `src`；`code` 是 `code`、`copy` 是 `text`。<!-- genui:if validation=always|uncertain -->
-拿不准就调 `validate_dsh_ui`，不要凭直觉命名。
+- 根对象用 `items` 数组，每项一个带字符串 `type` 的组件。只用已支持的类型。已知简单写法直接复用。需要核对字段时，按需调用可用的 `genui_docs`，如 `{"items":["slider","computed","stat"]}`。一次查所需组件和主题，同一会话复用结果。无工具时用系统速查或[组件参考手册](reference/guide.md)。当前系统配置和字段说明优先。
+- 主题按需查。多块版式用 `layouts`，根级 `theme` 和节点 `style` 用 `theme`，表单与状态用 `interaction`，显隐与禁用用 `when`，公式与计算用 `computed`，行内文字用 `rich-text`，本机截图用 `local-files`，图标名用 `icon-names`。
+<!-- genui:if html=on -->
+- `html`：```dsh-html 自定义画面。先查该主题，按当前脚本与外部资源设置编写。
 <!-- genui:end -->
-4. **不要嵌套围栏**：dsh-ui 里不要再包 ``` 代码围栏
-5. **深色主题友好**：配色选深底亮色；UI 主题跟随应用
-6. **场景判断**：先判断是否属于上面五种情况——不属于就写 Markdown，长回答也一样；属于时再查映射表选最小的那个组件
-7. **图表范围**：`plot` 给合理 xMin/xMax（如 -3.14 到 3.14）；3D 场景 mesh 少而精
-8. **规格要紧凑**：整棵组件树 ≤200 节点、≤8 层嵌套；单个 `table` ≤50 行、≤12 列，`list` ≤50 项，`file-tree` 每层 ≤50 个节点；单个 `tabs` ≤12 个标签页、`accordion` ≤24 项。超出限制的内容会被截断；长内容请分成多个组件。
-9. **一个主题选一个主组件**：命中映射表后选**一种**组件承载，同一信息不要用两种组件重复表达（同一批数据又画 bars 又画 donut = 冗余）
-10. **一个主题一个主组件**：不要把同一件事拆成五块小组件凑数量；宁缺毋滥，纯文字讲清就不出。反例：该用 `table` 对比时写三段 `text`；一个 `stat` 能说清的事套 `card`+`grid`；与内容无关的 `scene3d` 炫技——3D 只在内容本身就是几何/空间时才用
+- 本地完成筛选、展开、重置、判分和试算。展示计算值用 `{{cost}}`，图表或表格中的数值用 `{"$computed":"cost"}`。只引用声明过的计算字段，变化的结果不要在正文再写一份固定值。
+- 需要模型继续处理才回传。可点击的 `button` 要有非空 `action`，独立 `choices` 回传须同时写 `submit` 和 `action`。收到 `[genui-action]` 后按选择更新。禁止索取密码、API Key、Token、恢复码。
+- 正文用围栏。独立工具卡片只在工具可用且确有需要时使用。会话面板用 `"panel":true` 原位更新，`"append":true` 追加，`"patch":true` 按节点 `id` 局部替换。面板动作只回一个更新围栏和简短确认。
+
+## 排版与检查
+
+- 窄屏上给折线图用短刻度，如 `W1`、`Q2`，把单位放在标题里。分类名较长时用 `bars` 加 `"horizontal":true`。流程图节点用短语，分支标明条件，细节留在正文。
+- 一处内容选一个视觉重点。图和表只在回答不同问题时组合。不要用两种图重复同一批数据，也不要把已有边界的图表再包一层卡片。用 `card` 区分并排分组或为多项风险提供统一底色。主题跟随宿主，兼顾深浅色与窄屏。
+- 严格 JSON。发出前核对括号、逗号、引号转义和必填字段。文字中换行用 `\n`，支持行内标记，禁止块级 Markdown。表格用 `columns` 和 `rows`，`callout.content`、`keyvalue.pairs`、`diff.diffs`、`tabs[].items`、`image.src`、`mermaid.code` 不要混用。
+- 整树 ≤200 节点、≤8 层。单个 `table` ≤50 行、≤12 列，`list` ≤50 项，`file-tree` 每层 ≤50 项，`tabs` ≤12 页，`accordion` ≤24 项。超长内容按主题拆分。
 <!-- genui:if validation=always -->
-11. **先验后发（复杂 UI）**：发出 ```dsh-ui 围栏前，若 spec ≥3 个组件、含 `table`，或任一组件接近资源上限，先调用 `validate_dsh_ui` 工具（参数 `spec` 传围栏内的 JSON 文本）验证；返回 `next=fix_and_revalidate` 就按诊断修正后重新验证；返回 `next=emit_fence` 再发出；返回 `next=emit_repaired_fence` 时直接照抄 `repaired_json` 发出，无需再次验证；简单 UI（≤2 个组件且未接近资源上限）不必验证，渲染器会自动修复大部分标点/括号错误
+- **先验后发**。≥3 节点、含 `table`、接近资源上限或字段存疑时，调用 `validate_dsh_ui`，参数 `spec` 传 JSON 字符串。其他简单围栏直接发。
 <!-- genui:end -->
 <!-- genui:if validation=uncertain -->
-11. **拿不准再验**：字段名、结构或资源上限拿不准时，先调用 `validate_dsh_ui`（参数 `spec` 传围栏内的 JSON 文本）；返回 `next=fix_and_revalidate` 就按诊断修正后重新验证，`next=emit_fence` 再发出，`next=emit_repaired_fence` 直接照抄 `repaired_json`。有把握的围栏直接发出，渲染器会修复标点级小错。
+- **拿不准再验**。只有字段、结构或资源上限存疑时才调用 `validate_dsh_ui`，参数 `spec` 传 JSON 字符串。
+<!-- genui:end -->
+<!-- genui:if validation=always|uncertain -->
+- 工具不可用时自行核对。有诊断时按 `fix_and_revalidate` 修正重验，`warning=block_markdown` 按 `replacement` 改写重验。`emit=original_spec` 发原 JSON，否则按返回值逐字使用 `native_fence_json`、`validated_json` 或 `repaired_json`。
 <!-- genui:end -->
 <!-- genui:if validation=skip -->
-11. **直接发出**：本环境不提供校验工具。发出前按第 3 条自检括号、逗号、引号与字段名后直接写围栏；坏组件会被丢弃、坏围栏退化成代码块。
+- **直接发出**。当前已跳过工具校验，自查后直接输出围栏。
 <!-- genui:end -->

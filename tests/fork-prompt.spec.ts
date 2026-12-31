@@ -1,5 +1,5 @@
 /**
- * Fork (forever-lwy): Markdown-first prompt, validation modes, volatile
+ * Fork (forever-lwy): proactive visual selection, validation modes, volatile
  * settings, and the settings-dependent SKILL.md passages.
  */
 import { readFileSync } from 'node:fs'
@@ -10,16 +10,22 @@ import * as GenUI from '../src/plugin/index.ts'
 import { buildGenuiSectionText } from '../src/plugin/prompt.ts'
 import { adaptSkillContent } from '../src/plugin/skill-content.ts'
 import { DEFAULT_GENUI_CONFIG, snapshotGenuiConfig } from '../src/shared/genui-config.ts'
+import { SYSTEM_PROMPT_BUDGET } from '../src/shared/prompt-limits.ts'
 import { settingsDiff } from '../src/client/settings.tsx'
 
 const config = (raw: unknown) => snapshotGenuiConfig(raw)
 
 describe('section text', () => {
-  it('puts Markdown first and names long prose answers explicitly', () => {
-    const text = buildGenuiSectionText()
-    expect(text).toContain('**默认写 Markdown，不写 dsh-ui。**')
-    for (const kind of ['会议纪要', '总结', '报告', '教程']) expect(text).toContain(kind)
-    expect(text.indexOf('默认写 Markdown')).toBeLessThan(text.indexOf('删掉这个组件，读者会不会更费劲'))
+  it.each([true, false])('routes mixed answers before syntax even without a docs tool (docs=%s)', docs => {
+    const text = buildGenuiSectionText(config({ validation: 'skip' }), docs)
+    const beforeExample = text.split('```dsh-ui')[0]!
+    for (const kind of ['总结', '报告', '教程', '方案']) expect(beforeExample).toContain(kind)
+    expect(beforeExample).toContain('不等用户说“画图”')
+    expect(beforeExample).toContain('服从用户指定格式')
+    expect(beforeExample).toContain('数据要有依据')
+    expect(text.includes('genui_docs')).toBe(docs)
+    expect(text).not.toContain('validate_dsh_ui')
+    expect(text).not.toMatch(/默认写 Markdown|无论长短都用正文/)
   })
 
   it('follows the validation mode', () => {
@@ -47,11 +53,12 @@ describe('section text', () => {
     expect(buildGenuiSectionText(config({ renderUiTool: true }))).toContain('Tool channel: render_ui')
   })
 
-  it('stays within the fork budget', () => {
-    // Upstream's section is ≤3400 chars; the fork adds Markdown-first, theme
-    // and dsh-html guidance while dropping render_ui (≈1.7k chars of tool) by default.
-    expect(buildGenuiSectionText(config({})).length).toBeLessThanOrEqual(4200)
-    expect(buildGenuiSectionText(config({ validation: 'skip', html: { enabled: false } })).length).toBeLessThanOrEqual(3700)
+  it('keeps full guidance within budget and leaves minimal neutral', () => {
+    expect(buildGenuiSectionText(config({ renderUiTool: true })).length).toBeLessThanOrEqual(SYSTEM_PROMPT_BUDGET)
+    const minimal = buildGenuiSectionText(config({ fenceSection: 'minimal' }))
+    expect(minimal).not.toMatch(/Markdown first|默认直接给组件/)
+    expect(minimal).toContain('按用户偏好')
+    expect(buildGenuiSectionText(config({ fenceSection: false }))).toBe('')
   })
 })
 
@@ -129,10 +136,17 @@ describe('plugin wiring', () => {
 describe('SKILL.md passages', () => {
   const skill = readFileSync('SKILL.md', 'utf8')
 
-  it('routes prose answers away from the skill', () => {
+  it('advertises implicit tasks in both skill catalogs before loading the body', () => {
     const description = /^description: "(.+)"$/mu.exec(skill)?.[1] ?? ''
-    expect(description).toContain('stay Markdown however long')
-    expect(description).not.toContain('key points')
+    const compact = readFileSync('SKILL.compact.md', 'utf8')
+    expect(/^description: "(.+)"$/mu.exec(compact)?.[1]).toBe(description)
+    for (const task of ['comparisons', 'trends', 'workflows', 'what-if', 'reports', 'explanations']) {
+      expect(description).toContain(task)
+    }
+    expect(description).toContain('even without')
+    for (const doc of [skill, compact]) {
+      expect(doc).not.toMatch(/stay Markdown however long|默认写 Markdown|只有下面几种情况|不属于就写 Markdown/)
+    }
   })
 
   it('drops every validate_dsh_ui instruction when validation is skipped', () => {

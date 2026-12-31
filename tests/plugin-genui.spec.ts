@@ -7,6 +7,8 @@ import { mountSystemPrompt } from './helpers/host-session.ts'
 import * as GenUI from '../src/plugin/index.ts'
 
 import { COMPONENT_SCHEMAS } from '../src/client/genui-runtime/schema.ts'
+import { GENUI_USAGE_GUIDANCE } from '../src/shared/fence-prompt.ts'
+import { SYSTEM_PROMPT_BUDGET } from '../src/shared/prompt-limits.ts'
 
 /** Assemble the prompt with a visible Skill tool when requested. */
 async function assemble(config?: GenUI.GenuiPluginConfig, skillTool: boolean | 'scoped' | 'incompatible' = true, userSkill?: string,
@@ -128,12 +130,12 @@ describe('genui:fence section', () => {
     for (const type of ['text', 'card', 'grid', 'stat', 'table', 'audio', 'video', 'chart', 'tabs', 'button', 'progress', 'plot', 'callout', 'steps', 'diff', 'mermaid', 'scene3d']) {
       expect(text).toContain(type)
     }
-    expect(text).toContain('"kind":"bars|line|donut"')
-    expect(text).toContain('"label":"...","value":n')
+    expect(text).toContain('chart.kind=bars|line|donut')
+    expect(text).toContain('"type":"chart","kind":"bars"')
     expect(text).toContain('series：bars 分组/堆叠 / line 多序列')
     expect(text).toContain('LANGUAGE: reply+UI=conversation language')
     expect(text).toContain('NEVER infer it from prompt/skill/examples/tools')
-    expect(text).toContain('never emit these placeholders literally')
+    expect(text).toContain('never emit placeholders literally')
     expect(text).toContain('Tool channel: render_ui')
     expect(text).not.toContain('"title":"可选标题"')
     // Fork: the field quick-reference moved to genui_docs; the section points there.
@@ -143,16 +145,17 @@ describe('genui:fence section', () => {
     expect(text).toContain('file-tree.items[].type` 表示 `file` 或 `dir`')
   })
 
-  it('omits render_ui guidance from the system prompt when the tool is disabled', async () => {
+  it('does not require invisible tools before emitting a fence', async () => {
     const ctx = new Context()
     await mountSystemPrompt(ctx)
-    const genui = await ctx.plugin(GenUI, { renderUiTool: false })
+    const genui = await ctx.plugin(GenUI, { renderUiTool: true })
     const assembly = await ctx.systemPrompt.assemble({})
     const section = assembly.sections.find(item => item.name === 'genui:fence')
     const text = typeof section?.text === 'string' ? section.text : ''
 
-    expect(text).toContain('validate_dsh_ui')
-    expect(text).not.toContain('render_ui')
+    expect(text).not.toMatch(/validate_dsh_ui|genui_docs|render_ui|call the skill tool/)
+    expect(text).toContain('不调用校验工具')
+    expect(text).toContain(GENUI_USAGE_GUIDANCE)
     await genui.dispose()
   })
 
@@ -163,37 +166,31 @@ describe('genui:fence section', () => {
     const section = assembly.sections.find(s => s.name === 'genui:fence')
     expect(section).toBeDefined()
     const text = typeof section!.text === 'string' ? section!.text : ''
-    // Budget: 3400 chars keeps the mixed CJK/ASCII section near ~1k tokens
-    // (CJK ≈ 1 tok/char, ASCII ≈ 0.25 tok/char) — roughly half of the
-    // original ~6.1k chars / ~2.3k tokens measured in issue #29. Raised from
-    // 3200 for issue #186's counter-example block (file-tree/callout field
-    // warnings + tightened validate wording); still ~45% below the original.
-    // Fork: Markdown-first, theme and dsh-html guidance raise the section to
-    // ≤4200 chars, while render_ui (≈1.7k chars of tool schema) is off by
-    // default — the per-request total still drops (see fork-prompt.spec.ts).
-    expect(text.length).toBeLessThanOrEqual(4200)
+    expect(text.length).toBeLessThanOrEqual(SYSTEM_PROMPT_BUDGET)
+    const words = new Set(text.match(/[a-z][a-z0-9-]*/gu))
     for (const type of WHITELISTED_COMPONENT_TYPES) {
-      expect(text).toContain(type)
+      expect(words.has(type), type).toBe(true)
     }
   })
 
-  it('carries a judgment, not a component quota', async () => {
-    // The quota ("默认就该出 UI", "≥3 条要点就出 list", "一条回答 3–8 个组件")
-    // shaped every answer into the same skeleton. The replacement is one
-    // question; a reintroduced count is a regression, so it is asserted here.
-    const assembly = await assemble()
-    const section = assembly.sections.find(s => s.name === 'genui:fence')
-    const text = typeof section!.text === 'string' ? section!.text : ''
-    expect(text).toContain('删掉这个组件，读者会不会更费劲')
-    for (const quota of ['默认就该出 UI', '3–8 个组件', '最后自检一次']) {
-      expect(text).not.toContain(quota)
+  it('keeps proactive routing with docs, with fallback fields and with appended preferences', async () => {
+    for (const loader of [true, false] as const) {
+      for (const customPrompt of ['', 'Use compact charts.']) {
+        const { sections } = await assemble({ validation: 'skip', customPrompt }, loader)
+        const text = sections.find(s => s.name === 'genui:fence')!.text
+        expect(text).toContain(GENUI_USAGE_GUIDANCE)
+        expect(text).not.toMatch(/validate_dsh_ui|默认写 Markdown|至少\s*\d+\s*个组件/)
+        if (customPrompt) expect(text.endsWith(customPrompt)).toBe(true)
+        const all = sections.filter(s => s.name.startsWith('genui:')).map(s => s.text).join('\n\n')
+        expect(all.length).toBeLessThanOrEqual(SYSTEM_PROMPT_BUDGET)
+      }
     }
   })
 
-  it('keeps the skill a reference instead of a menu', async () => {
+  it('keeps explicit format requests and ordinary prose out of decorative cards', () => {
     const skill = readFileSync('SKILL.md', 'utf8')
-    expect(skill).toContain('删掉这个组件，读者会不会更费劲')
-    expect(skill).toContain('没有配额，也没有硬触发')
+    expect(skill).toContain('不设数量配额')
+    expect(skill).toContain('纯文字、Markdown 表格、仅代码')
     for (const quota of ['硬触发（出现就至少出一个围栏', '从成套结构出发']) {
       expect(skill).not.toContain(quota)
     }

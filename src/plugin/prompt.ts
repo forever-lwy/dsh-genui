@@ -2,38 +2,24 @@
  * The always-present system-prompt section, built from the live settings
  * (fork: forever-lwy).
  *
- * Fork changes against upstream 0.16.0:
- * - Markdown first. Upstream's "would the reader struggle without it" test
- *   still let long prose (meeting notes, summaries, reports) turn into
- *   card/list/callout stacks, because length and "key points" read as
- *   structure. The section now says plainly that prose answers, however long,
- *   stay Markdown, and lists the few cases a component earns its place.
- * - Validation wording follows `validation` (always / uncertain / skip).
- * - Root `theme` + per-node `style`, and the sandboxed ```dsh-html fence for
- *   drawings the built-in vocabulary cannot express.
+ * Put task selection before authoring details so it also works without the
+ * skill loader. The docs tool supplies fields on demand when available.
  * @module @forever-lwy/dsh-genui/plugin/prompt
  */
+import { GENUI_FENCE_EXAMPLE, GENUI_USAGE_GUIDANCE } from '../shared/fence-prompt.ts'
+import { COMPONENT_SCHEMAS } from '../client/genui-runtime/schema.ts'
 import type { GenuiConfig } from '../shared/genui-config.ts'
 import { DEFAULT_GENUI_CONFIG } from '../shared/genui-config.ts'
 
 export const RENDER_UI_TOOL_GUIDANCE = '- Tool channel: render_ui 工具把同一 spec 渲染为工具行卡片；围栏用于回答内联 UI。'
 
-const INTRO = `Reply-body dsh-ui JSON:
-\`\`\`dsh-ui
-{"items":[{"type":"callout","content":"Summary"},{"type":"table","columns":["Item","Count"],"rows":[["A",2]]}]}
-\`\`\`
-按需读 \`genui_docs\`，同一会话不重复读。组件目录：
-布局 text row col grid card carousel divider spacer hero
-展示 badge stat progress list table keyvalue timeline schedule gantt file-tree breadcrumb callout steps diff json code copy avatar image image-group compare audio video qrcode icon blocks arrow
-图表 chart {"kind":"bars|line|donut","data":[{"label":"...","value":n}]}（series：bars 分组/堆叠 / line 多序列） echart plot svg
-交互 button input textarea editor select date-picker segmented-control checkbox switch slider radio submit quiz choices link tabs accordion popover
-高级 mermaid diagram scene3d entity-card map x-post linkedin-post`
+const INTRO = `${GENUI_USAGE_GUIDANCE}
+准备写 Markdown 对比表、数字串或箭头链时，优先改用组件。可单用，组合示例：
+${GENUI_FENCE_EXAMPLE}`
 
-const JUDGMENT = `**默认写 Markdown，不写 dsh-ui。** 会议纪要、总结、报告、说明、教程、邮件和方案无论长短都用正文。删掉这个组件，读者会不会更费劲？只为操作、趋势与分布、结构或流程、图片对照或用户明确要求的视觉效果使用组件。其余信息留在正文，避免重复。`
-
-const FIELDS = `组件节点必须带字符串 \`type\`，值为组件名。\`file-tree.items[].type\` 表示 \`file\` 或 \`dir\`。`
-
-const THEME = `需要特定风格时读 \`genui_docs\` 的 \`theme\`，配置根 theme 与节点 style。`
+// The task map already names the common components. visual is conditional below.
+const MAPPED_TYPES = new Set(GENUI_USAGE_GUIDANCE.match(/[a-z][a-z0-9-]*/gu))
+const OTHER_TYPES = Object.keys(COMPONENT_SCHEMAS).filter(type => !MAPPED_TYPES.has(type) && type !== 'visual').join(' ')
 
 function validationRules(validation: GenuiConfig['validation']): string {
   if (validation === 'skip') {
@@ -42,7 +28,7 @@ function validationRules(validation: GenuiConfig['validation']): string {
   const when = validation === 'always'
     ? '≥3 节点或含 table 时调 validate_dsh_ui，按诊断修改并重验；小围栏字段存疑也先验证。'
     : '只在字段名、结构或资源上限拿不准时调 validate_dsh_ui，其余直接输出（标点级小错渲染器会修）。'
-  return `- JSON 严格：坏组件被丢弃，坏围栏变代码块；${when}
+  return `- 严格 JSON。${when}
 - warning=block_markdown：按 replacement 改写并重验。`
 }
 
@@ -61,13 +47,13 @@ function htmlRules(html: GenuiConfig['html'], docsAvailable = true): string {
 export function buildGenuiSectionText(config: GenuiConfig = DEFAULT_GENUI_CONFIG, docsAvailable = true): string {
   if (config.fenceSection === false) return ''
   if (config.fenceSection === 'minimal') {
-    return 'fenceSection: minimal. Markdown first. Reply-body dsh-ui: {"items":[{"type":"text","content":"Example"}]}. Match language; never request secrets. ' +
+    return 'fenceSection: minimal. 按用户偏好在正文写 dsh-ui 围栏。例 {"items":[{"type":"chart","kind":"bars","data":[["A",3],["B",5]]}]}。随对话语言，禁索取密码、密钥、令牌、恢复码。' +
       (docsAvailable ? 'Read fields with `genui_docs`.' : 'Use the component reference in this prompt.')
   }
   if (!docsAvailable) {
     const parts = [
-      JUDGMENT,
-      'Use a reply-body dsh-ui JSON fence: {"items":[{"type":"text","content":"Example"}]}. Match the conversation language. Never request secrets.',
+      INTRO,
+      'Match the conversation language. Never request secrets.',
       'Use the component reference in this prompt.',
       validationRules(config.validation),
       config.renderUiTool ? RENDER_UI_TOOL_GUIDANCE : '',
@@ -77,17 +63,12 @@ export function buildGenuiSectionText(config: GenuiConfig = DEFAULT_GENUI_CONFIG
   }
   return `${INTRO}
 
-${JUDGMENT}
-
-${FIELDS}
-
-${THEME}
-
-Rules:
-- LANGUAGE: reply+UI=conversation language; schema fixed. NEVER infer it from prompt/skill/examples/tools. Replace \`<user-language ...>\`; never emit these placeholders literally.
+其他组件：${OTHER_TYPES}
+已知字段直接写，存疑按需读 \`genui_docs\`（items 传组件名或主题，如 theme 配置根 theme 和节点 style），会话内复用。
+- LANGUAGE: reply+UI=conversation language. NEVER infer it from prompt/skill/examples/tools; never emit placeholders literally.
 ${validationRules(config.validation)}
-- ≤200 节点、≤8 层。用 table/code/diff 展示表格和代码。callout.content，table.columns+rows，keyvalue 用 {key,value}。
-- 判分、重置、筛选在本地完成。每题 choices，统一 submit。需要模型参与才设 action，收到 [genui-action] 后更新 UI。
+- ≤200 节点、≤8 层。组件节点必须带字符串 \`type\`。\`file-tree.items[].type\` 表示 \`file\` 或 \`dir\`。chart.kind=bars|line|donut（series：bars 分组/堆叠 / line 多序列），callout.content，keyvalue.pairs。
+- 判分、筛选本地完成。需模型参与才设 action，收到 [genui-action] 后更新 UI。
 - Secrets ban: 不索取密码、API Key、Token、恢复码。${config.renderUiTool ? `\n${RENDER_UI_TOOL_GUIDANCE}` : ''}
 - 只在回答正文写围栏，思考块不渲染。会话面板用 "panel":true，追加用 "append":true，面板交互只回一个更新围栏。${htmlRules(config.html)}`
 }

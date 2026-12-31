@@ -200,8 +200,10 @@ describe('GenUI settings page', () => {
     ])
     expect(checkPrompt({ ...base, customPrompt: 'ok' })).toEqual({ ok: true })
     expect(checkPrompt({ ...base, fenceSection: false, customPrompt: 'x'.repeat(5000) })).toEqual({ ok: false, reason: 'too-long', length: 5000, capacity: MAX_CUSTOM_PROMPT_CHARS })
-    expect(checkPrompt({ ...base, fenceSection: 'strict', customPrompt: 'x'.repeat(300) })).toEqual({ ok: true })
-    expect(checkPrompt({ ...base, fenceSection: 'strict', customPrompt: 'x'.repeat(700) })).toMatchObject({ ok: true, warning: 'fallback-truncation' })
+    const strict = { ...base, fenceSection: 'strict' as const }
+    const limit = customPromptCapacity(strict)
+    expect(checkPrompt({ ...strict, customPrompt: 'x'.repeat(limit) })).toEqual({ ok: true })
+    expect(checkPrompt({ ...strict, customPrompt: 'x'.repeat(limit + 1) })).toMatchObject({ ok: true, warning: 'fallback-truncation' })
   })
 
   it('renders Mermaid sizing controls: auto mode disables the height value, fixed mode reveals scroll/scale', async () => {
@@ -397,7 +399,8 @@ describe('GenUI settings page', () => {
     }
     const fallback = customPromptCapacity(cfg)
     const skill = customPromptCapacity(cfg, { skillAvailable: true })
-    expect(fallback).toBeLessThan(200)
+    const short = { ...cfg, visualDir: 'C:/x' }
+    expect(customPromptCapacity(short) - fallback).toBe(longDir.length - short.visualDir.length)
     expect(skill).toBeLessThan(1200)
 
     const form = createStubForm({ fenceSection: 'strict', visualDir: longDir, visualMode: 'file', renderUiTool: true })

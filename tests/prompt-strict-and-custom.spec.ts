@@ -22,7 +22,7 @@ import {
   SYSTEM_PROMPT_BUDGET,
 } from '../src/shared/prompt-limits.ts'
 
-const FULL_HASH = '6bf5379246773e47989f9f739fc17b6a380ac4b029eb7747cd0fffdf22a0bcda'
+const FULL_HASH = 'debb400b7ae47c0f809cc7c94aa11c46cb9b4cced65dea9e795d56e77c71aafe'
 const MINIMAL_HASH = '25f0a5e99a1971edc57bb1ddb0bfa0d3f409a39a7c40fb6d76adc482a99d4abe'
 
 async function assemble(config?: GenUI.GenuiPluginConfig, skillTool = true) {
@@ -42,7 +42,7 @@ async function assemble(config?: GenUI.GenuiPluginConfig, skillTool = true) {
 
 describe('strict fence tier and default compatibility', () => {
   it('pins the full and minimal texts against prompt drift', () => {
-    expect(GENUI_SECTION_TEXT.length).toBe(1409)
+    expect(GENUI_SECTION_TEXT).toContain('不等用户说“画图”')
     expect(createHash('sha256').update(GENUI_SECTION_TEXT).digest('hex')).toBe(FULL_HASH)
     expect(createHash('sha256').update(GENUI_MINIMAL_SECTION_TEXT).digest('hex')).toBe(MINIMAL_HASH)
   })
@@ -51,17 +51,21 @@ describe('strict fence tier and default compatibility', () => {
     expect(GENUI_STRICT_SECTION_TEXT).toBe(strictSectionFromFull(GENUI_SECTION_TEXT))
     expect(GENUI_STRICT_SECTION_TEXT).toContain('fenceSection: strict')
     expect(GENUI_STRICT_SECTION_TEXT).toContain('凡是可图形化的逻辑默认 MUST 出 dsh-ui 围栏')
-    // mapping: flow / comparison / metrics / diagnosis
-    expect(GENUI_STRICT_SECTION_TEXT).toContain('流程/链路/架构/状态机 → mermaid / steps / diagram')
-    expect(GENUI_STRICT_SECTION_TEXT).toContain('排查诊断 → steps / diff / callout')
-    expect(GENUI_STRICT_SECTION_TEXT).toContain('对比取舍/方案选型 → table / compare / choices')
-    expect(GENUI_STRICT_SECTION_TEXT).toContain('指标/状态/进度/里程碑 → stat / progress / keyvalue / timeline')
+    // The strict tier keeps the full map and extends it to short answers and follow-ups.
+    for (const text of [GENUI_SECTION_TEXT, GENUI_STRICT_SECTION_TEXT]) {
+      expect(text).toMatch(/架构、排障分支 → mermaid \/ diagram/)
+      expect(text).toContain('指标进度 → stat / progress')
+      expect(text).toContain('方案对比 → table')
+      expect(text).toContain('前后截图 → compare')
+      expect(text).toContain('不凑数量')
+    }
+    expect(GENUI_STRICT_SECTION_TEXT).toContain('状态机和调用时序用 mermaid')
+    expect(GENUI_STRICT_SECTION_TEXT).toContain('短答和追问')
     // true exceptions stay sparse
     expect(GENUI_STRICT_SECTION_TEXT).toContain('一句话事实、闲聊、用户明确要求纯文字')
     // no numeric KPI
-    expect(GENUI_STRICT_SECTION_TEXT).toContain('无「每条必须出卡 / 至少 N 个组件」的数量 KPI')
     expect(GENUI_STRICT_SECTION_TEXT).not.toMatch(/至少\s*\d+\s*个组件/)
-    expect(GENUI_STRICT_SECTION_TEXT).not.toContain('普通解释和短清单默认正文')
+    expect(GENUI_STRICT_SECTION_TEXT).not.toContain('无比较或依赖的清单用正文')
     // does not mutate full
     expect(GENUI_SECTION_TEXT).not.toContain('fenceSection: strict')
   })
@@ -91,7 +95,7 @@ describe('strict fence tier and default compatibility', () => {
     const { assembly } = await assemble({ fenceSection: 'strict' }, false)
     const text = assembly.sections.find(section => section.name === 'genui:fence')?.text ?? ''
     expect(text).toContain('fenceSection: strict')
-    expect(text).toContain('流程/链路/架构/状态机 → mermaid / steps / diagram')
+    expect(text).toContain('状态机和调用时序用 mermaid')
     expect(assembly.sections.find(section => section.name === 'genui:reference')?.text).toContain('## 组件词汇')
     const sections = assembly.sections.filter(section => section.name.startsWith('genui:'))
     expect(renderPrompt({ ...assembly, sections }).length).toBeLessThanOrEqual(SYSTEM_PROMPT_BUDGET)
@@ -264,7 +268,7 @@ describe('Config schema and live reads', () => {
     const text = assembled.sections.find(section => section.name === 'genui:fence')?.text ?? ''
     expect(text).toContain('fenceSection: strict')
     expect(text).toContain('LIVE CUSTOM PROMPT')
-    expect(text).toContain('流程/链路/架构/状态机 → mermaid / steps / diagram')
+    expect(text).toContain('状态机和调用时序用 mermaid')
     // Turn render_ui off live: the registered tool disappears and its guidance is stripped.
     write('renderUiTool', false)
     ctx.emit('loader/volatile-update' as never, [] as never)

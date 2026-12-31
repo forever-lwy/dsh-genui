@@ -541,11 +541,13 @@ function quickReference(htmlEnabled: boolean): string {
   return [
     '## 组件词汇（只允许这些 type）',
     Object.keys(COMPONENT_SCHEMAS).filter(type => type !== 'visual' || htmlEnabled).map(type => `\`${type}\``).join(' · '),
-    '- chart: kind (bars/line/donut), data [{label,value}]; table: columns + rows; callout: content, tone (info/success/warning/error).',
+    '- chart: kind (bars/line/donut), data [[label,value]]; table: columns + rows; callout: content, tone (info/success/warning/error).',
+    '- mermaid: code; timeline: items [{time,title,desc}]; compare: before/after {src,label}; diff: diffs [{path,oldText,newText}].',
+    '- slider: id,label,min,max,value; root computed: [{id,expr}] → stat.value "{{id}}"; plot: series [{expr}],xMin,xMax.',
     '- schedule / gantt: axis {start,end}, rows [{label,start,end}] or [{group,items}]; gantt supports dates, progress and milestones.',
     htmlEnabled ? '- visual: html (self-contained HTML or SVG), optional title. Follow drawing settings.' : '',
     '- stat: label + value; keyvalue: pairs [{key,value}]; steps: steps [{title}]; file-tree: items [{name,type}] (file/dir).',
-    '- button/choices 需要 action 才能回传。请遵循当前校验设置。',
+    '- choices: items [{label,hint}]，回传需 submit 和 action。button 必须有 action。',
   ].filter(Boolean).join('\n')
 }
 
@@ -582,7 +584,7 @@ function bundledSkillProvider(
         provider: BUNDLED_SKILL_PROVIDER,
         path,
         resourceBase: { kind: 'directory', path: dirname(path) },
-        content: mode === 'full' ? adaptSkillContent(content, forkConfig()) : content,
+        content: adaptSkillContent(content, forkConfig()),
       }
     },
   }
@@ -706,10 +708,13 @@ export function apply(ctx: Context, config?: GenuiPluginConfig): void {
       fileVisualsReady ? cfg : { ...cfg, visualMode: 'inline' },
       options,
     )
-    // Preserve the Markdown-first fork prompt and request component details only on demand.
+    // The default fork prompt keeps field definitions in genui_docs when available.
     const docs = isToolPresent('genui_docs') && (sdkSection === undefined || sdkSection.text.includes('genui_docs'))
     const custom = cfg.customPrompt.trim() !== '' || cfg.fenceSection === 'strict'
     const local = forkConfig()
+    // A missing tool must never be a prerequisite for drawing a useful figure.
+    if (!validateVisible) local.validation = 'skip'
+    local.renderUiTool = renderUiVisible
     const guidance = skillAvailable ? '\nFor layout, call the skill tool to load `genui`. Current component fields come from '
       + (docs ? 'the `genui_docs` tool.' : 'the reference in this prompt.') : ''
     const fenceText = cfg.fenceSection === false ? undefined : custom ? upstreamText : buildGenuiSectionText(local, docs) + guidance
